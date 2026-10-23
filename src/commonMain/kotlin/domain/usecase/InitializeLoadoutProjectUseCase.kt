@@ -1,6 +1,7 @@
 package domain.usecase
 
 import domain.entity.ComposedOutput
+import domain.entity.GitHookScript
 import domain.entity.RepositoryMode
 import domain.entity.RepositorySettings
 import domain.entity.WriteComposedFilesResult
@@ -16,7 +17,7 @@ sealed interface InitializeLoadoutProjectInput {
         override val defaultLoadoutName: String,
         override val defaultLoadoutDescription: String,
         val hooksDirectoryPath: String,
-        val hooks: List<GitHookDefinition>,
+        val hooks: List<GitHookScript>,
     ) : InitializeLoadoutProjectInput
 
     data class Local(

@@ -5,6 +5,7 @@ import data.filesystem.CanonicalPathResolver
 import data.repository.FileBasedFragmentRepository
 import data.repository.FileBasedGitConfigRepository
 import data.repository.FileBasedGitExcludeRepository
+import data.repository.FileBasedGitHooksRepository
 import data.repository.FileBasedGitIndexRepository
 import data.repository.FileBasedGitRepositoryLayoutRepository
 import data.repository.FileBasedLoadoutRepository
@@ -40,6 +41,7 @@ import domain.usecase.LinkFragmentToLoadoutUseCase
 import domain.usecase.ListLoadoutsUseCase
 import domain.usecase.PruneOutputFilesUseCase
 import domain.usecase.ReadCurrentLoadoutStatusUseCase
+import domain.usecase.RegisterGitHooksUseCase
 import domain.usecase.RemoveLoadoutUseCase
 import domain.usecase.ResolveOutputFilesUseCase
 import domain.usecase.SyncLoadoutUseCase
@@ -116,7 +118,6 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
     val gitConfigRepository =
         FileBasedGitConfigRepository(
             fileQueryRepository = fileQueryRepository,
-            fileMutationRepository = fileMutationRepository,
         )
     val fileDigestRepository =
         Sha256FileDigestRepository(
@@ -277,11 +278,13 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
             getRepairableRepositorySettings = getRepairableRepositorySettings,
             loadoutFileLocations = loadoutFileLocations,
         )
+    val gitHooksRepository = FileBasedGitHooksRepository(fileQueryRepository, fileMutationRepository)
     val configureGitHooks =
         ConfigureGitHooksUseCase(
-            fileMutationRepository = fileMutationRepository,
             gitRepositoryLayoutRepository = gitRepositoryLayoutRepository,
             gitConfigRepository = gitConfigRepository,
+            gitHooksRepository = gitHooksRepository,
+            registerGitHooks = RegisterGitHooksUseCase(gitHooksRepository),
         )
     val copyFragment =
         CopyFragmentUseCase(

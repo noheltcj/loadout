@@ -12,7 +12,6 @@ import e2e.support.givenExistingLoadoutsAlreadyExistBeforeInit
 import e2e.support.givenGitRepositoryExists
 import e2e.support.givenRepositoryDefaultLoadoutIsSet
 import e2e.support.givenTwoValidLoadoutsExist
-import e2e.support.hooksDirectoryPath
 import e2e.support.postCheckoutHookPath
 import e2e.support.postMergeHookPath
 import e2e.support.requireWorkspaceFile
@@ -183,8 +182,8 @@ class InitE2eSpec : E2eBehaviorSuite({
                     execution.scenario.shouldHaveExecutableWorkspaceFile(postMergeHookPath)
                 }
 
-                then("it points git at the tracked hooks directory") {
-                    execution.scenario.shouldHaveGitLocalConfig("core.hooksPath", hooksDirectoryPath)
+                then("it keeps git using its default hooks directory") {
+                    execution.scenario.shouldHaveGitLocalConfig("core.hooksPath", null)
                 }
 
                 then("it seeds the repo default loadout as default") {
@@ -225,11 +224,8 @@ class InitE2eSpec : E2eBehaviorSuite({
                             execution.captured.postMergeHookContent
                     }
 
-                    then("it keeps git configured to the tracked hooks directory only once") {
-                        execution.scenario
-                            .runGit("config", "--local", "--get-all", "core.hooksPath")
-                            .stdout
-                            .trim() shouldBe hooksDirectoryPath
+                    then("it keeps git using its default hooks directory") {
+                        execution.scenario.shouldHaveGitLocalConfig("core.hooksPath", null)
                     }
                 }
             }
@@ -292,14 +288,19 @@ class InitE2eSpec : E2eBehaviorSuite({
                         execution.scenario.shouldHaveGitLocalConfig("core.hooksPath", ".foreign-hooks")
                     }
 
-                    then("it does not install tracked loadout-managed hooks") {
-                        execution.scenario.readWorkspaceFile(postCheckoutHookPath).shouldBeNull()
-                        execution.scenario.readWorkspaceFile(postMergeHookPath).shouldBeNull()
+                    then("it installs the managed hook scripts") {
+                        execution.scenario.requireWorkspaceFile(postCheckoutHookPath)
+                            .shouldContain("Loadout Auto-Sync Hook")
                     }
 
-                    then("it prints manual follow-up guidance instead of taking over hooks") {
-                        execution.result.stdout.shouldContain("core.hooksPath")
-                        execution.result.stdout.shouldContain(".githooks")
+                    then("it links the existing checkout hook to the managed script") {
+                        execution.scenario.requireWorkspaceFile(".foreign-hooks/post-checkout")
+                            .shouldContain(".githooks/loadout/post-checkout")
+                    }
+
+                    then("it preserves the existing checkout hook body") {
+                        execution.scenario.requireWorkspaceFile(".foreign-hooks/post-checkout")
+                            .shouldContain("exit 0")
                     }
                 }
             }

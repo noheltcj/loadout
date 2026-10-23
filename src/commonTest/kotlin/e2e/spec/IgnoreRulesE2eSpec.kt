@@ -15,7 +15,6 @@ import e2e.support.givenInitializedGitRepository
 import e2e.support.givenLinkedWorktreeWasAdded
 import e2e.support.givenLinkedWorktreeWasInitializedAndThenRemoved
 import e2e.support.givenUninitializedGitRepository
-import e2e.support.hooksDirectoryPath
 import e2e.support.linkedWorktreeName
 import e2e.support.linkedWorktreePath
 import e2e.support.nestedAgentFilePath
@@ -180,10 +179,10 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                         execution.result.shouldHaveExitCode(0)
                     }
 
-                    then("it sets a hooks path that git reads in the linked worktree") {
+                    then("it keeps git using its default hooks directory in the linked worktree") {
                         execution.scenario.shouldHaveGitLocalConfig(
                             "core.hooksPath",
-                            hooksDirectoryPath,
+                            null,
                             workingDirectory = execution.scenario.linkedWorktreePath(),
                         )
                     }

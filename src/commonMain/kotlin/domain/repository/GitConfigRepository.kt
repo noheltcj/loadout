@@ -6,9 +6,4 @@ import domain.entity.packaging.Result
 
 interface GitConfigRepository {
     fun readHooksPath(layout: GitRepositoryLayout.Worktree): Result<String?, LoadoutError>
-
-    fun writeHooksPath(
-        layout: GitRepositoryLayout.Worktree,
-        hooksPath: String,
-    ): Result<Unit, LoadoutError>
 }

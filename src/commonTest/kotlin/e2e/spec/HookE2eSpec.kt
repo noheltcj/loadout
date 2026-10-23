@@ -135,9 +135,9 @@ class HookE2eSpec : E2eBehaviorSuite({
         given("a shared git repository whose hook helper cannot be executed") {
             val sharedGitRepositoryWithBrokenHookHelper: ScenarioSeed =
                 initializedSharedGitRepository.andThen {
-                    runGit("config", "core.hooksPath", ".githooks").shouldHaveExitCode(0)
+                    runGit("config", "core.hooksPath", ".githooks/loadout").shouldHaveExitCode(0)
                     writeWorkspaceFile(
-                        ".githooks/post-checkout",
+                        ".githooks/loadout/post-checkout",
                         """
                         #!/bin/sh
                         /path/that/does/not/exist sync --auto >/dev/null 2>&1 || {
@@ -146,7 +146,7 @@ class HookE2eSpec : E2eBehaviorSuite({
                         }
                         """.trimIndent()
                     )
-                    setWorkspaceFileExecutable(".githooks/post-checkout")
+                    setWorkspaceFileExecutable(".githooks/loadout/post-checkout")
                 }
 
             action("git switch is run") {

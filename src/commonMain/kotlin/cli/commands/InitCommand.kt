@@ -13,11 +13,11 @@ import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.types.enum
+import domain.entity.GitHookScript
 import domain.entity.error.LoadoutError
 import domain.usecase.ConfigureGitHooksResult
 import domain.usecase.ConfigureGitIgnoreRulesResult
 import domain.usecase.DefaultLoadoutInitializationResult
-import domain.usecase.GitHookDefinition
 import domain.usecase.InitializeLoadoutProjectInput
 import domain.usecase.InitializeLoadoutProjectUseCase
 import domain.usecase.OutputFilesSource
@@ -41,10 +41,10 @@ class InitCommand(
             InitMode.SHARED -> InitializeLoadoutProjectInput.Shared(
                 defaultLoadoutName = DEFAULT_LOADOUT_NAME,
                 defaultLoadoutDescription = DEFAULT_LOADOUT_DESCRIPTION,
-                hooksDirectoryPath = Constants.HOOKS_DIR,
+                hooksDirectoryPath = MANAGED_HOOKS_DIRECTORY,
                 hooks = listOf(
-                    GitHookDefinition(POST_CHECKOUT_HOOK_PATH, postCheckoutHookScript()),
-                    GitHookDefinition(POST_MERGE_HOOK_PATH, postMergeHookScript())
+                    GitHookScript(POST_CHECKOUT_HOOK_PATH, postCheckoutHookScript()),
+                    GitHookScript(POST_MERGE_HOOK_PATH, postMergeHookScript())
                 )
             )
 
@@ -82,14 +82,7 @@ class InitCommand(
 
                 when (initResult.gitHooksConfiguration) {
                     ConfigureGitHooksResult.Configured ->
-                        echo("  Configured tracked Git hooks at ${Constants.HOOKS_DIR}")
-
-                    ConfigureGitHooksResult.AlreadyManagedByExternalTool -> {
-                        echo("  Git hooks are already managed by an external tool. Skipping hook configuration.")
-                        echo(
-                            "  To use Loadout-managed tracked hooks instead, point core.hooksPath at ${Constants.HOOKS_DIR}"
-                        )
-                    }
+                        echo("  Configured Loadout hooks at $MANAGED_HOOKS_DIRECTORY")
 
                     ConfigureGitHooksResult.NotAGitRepository,
                     null,
@@ -236,8 +229,9 @@ class InitCommand(
 
     companion object {
         private const val COMMAND_NAME = "init"
-        private const val POST_CHECKOUT_HOOK_PATH = "${Constants.HOOKS_DIR}/post-checkout"
-        private const val POST_MERGE_HOOK_PATH = "${Constants.HOOKS_DIR}/post-merge"
+        private const val MANAGED_HOOKS_DIRECTORY = "${Constants.HOOKS_DIR}/loadout"
+        private const val POST_CHECKOUT_HOOK_PATH = "$MANAGED_HOOKS_DIRECTORY/post-checkout"
+        private const val POST_MERGE_HOOK_PATH = "$MANAGED_HOOKS_DIRECTORY/post-merge"
         private const val DEFAULT_LOADOUT_NAME = "default"
         private const val DEFAULT_LOADOUT_DESCRIPTION = "Default loadout"
     }

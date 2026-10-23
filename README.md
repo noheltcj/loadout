@@ -327,7 +327,19 @@ text becomes instructions for the agents that consume the generated files.
 
 ### Auto-Sync with Git Hooks
 
-In shared mode, `loadout init` writes `.githooks/` hooks for you to commit alongside your loadout definitions. On every branch checkout and merge, those hooks run `loadout sync --auto` to regenerate the output files from whichever loadout is set as the repository default.
+In shared mode, `loadout init` writes its two scripts under `.githooks/loadout/` for you to commit alongside your loadout definitions. It registers a single forwarding line in each of Git's `post-checkout` and `post-merge` hooks:
+
+```sh
+if [ -x '.githooks/loadout/post-checkout' ]; then '.githooks/loadout/post-checkout' "$@" || :; fi # Loadout hook
+```
+
+Loadout uses the configured `core.hooksPath`, or Git's default hooks directory when it is unset, and leaves that setting unchanged. Existing shell hooks keep their original body; the forwarding line runs before it, including before an existing `exit` or `exec`. Non-shell hooks need manual dispatcher integration, which `init` reports without changing them.
+
+On later runs, `init` looks for the current forwarding lines anywhere in the configured hooks directory and adds only missing references. It refreshes only `.githooks/loadout/post-checkout` and `.githooks/loadout/post-merge`; other scripts in `.githooks/` are left in place. Keep custom behavior outside those two Loadout-owned files. A repository pointing directly at `.githooks/loadout/` needs no forwarding lines.
+
+Older scripts and integrations are preserved. Loadout does not try to migrate or remove old callouts, so an older project may run `loadout sync --auto` more than once for an event. Repeating sync is harmless; remove redundant integrations manually if desired.
+
+On branch checkout and merge, the scripts run `loadout sync --auto` to regenerate output files from the repository default loadout. Set `LOADOUT_BIN` to an absolute executable path to test hooks against a local build.
 
 The reason this matters: generated output files are never committed, because Loadout ignores them through `.git/info/exclude`. A fresh clone or a new worktree won't have them. Without the hooks, every developer (and every agent session) would need to run `loadout sync` manually before getting the right context.
 
