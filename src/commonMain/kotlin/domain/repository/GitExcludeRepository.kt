@@ -7,11 +7,12 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
 interface GitExcludeRepository {
-    fun loadSections(layout: GitRepositoryLayout.Worktree): Result<GitExcludeSections, LoadoutError>
-
-    /** Keeps every line outside Loadout's sections and writes only when the content changes. */
-    fun saveSections(
+    /**
+     * Keeps every byte outside Loadout's sections and writes only when the content changes. [transform] can run twice,
+     * because another worktree can change the sections before this one has the file to itself.
+     */
+    fun updateSections(
         layout: GitRepositoryLayout.Worktree,
-        sections: GitExcludeSections,
+        transform: (GitExcludeSections) -> GitExcludeSections,
     ): Result<GitExcludeFileUpdate, LoadoutError>
 }

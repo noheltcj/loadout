@@ -3,13 +3,20 @@ package e2e.support
 import cli.Constants
 import cli.createLoadoutCommand
 import cli.di.ApplicationScope
+import cli.di.provideFileLock
+import cli.di.provideGitCommandRunner
 import cli.di.withApplicationScope
 import com.github.ajalt.clikt.testing.CliktCommandTestResult
 import com.github.ajalt.clikt.testing.test
+import data.git.GitCommandResult
+import data.repository.Sha256FileDigestRepository
 import data.serialization.JsonSerializer
+import domain.entity.ContentDigest
 import domain.entity.Loadout
 import domain.entity.LoadoutMetadata
 import domain.entity.LocalLoadoutState
+import domain.entity.LocalLoadoutStateReading
+import domain.entity.PathEntry
 import domain.entity.RepositorySettings
 import domain.entity.UserSettings
 import domain.entity.packaging.Result
@@ -39,6 +46,13 @@ data class CommandResult(
     val exitCode: Int,
 )
 
+/** How the hooks that git starts find `loadout`. */
+private sealed interface HookLoadoutBinary {
+    data class Named(val pathOrName: String) : HookLoadoutBinary
+
+    data object FoundOnPath : HookLoadoutBinary
+}
+
 class E2eScenario private constructor(
     val workspaceRoot: String,
     val homeRoot: String,
@@ -47,7 +61,13 @@ class E2eScenario private constructor(
     private val projectRoot = currentWorkingDirectory()
     private val serializer = JsonSerializer()
     private val gitCeilingDirectories = workspaceRoot.substringBeforeLast("/", missingDelimiterValue = workspaceRoot)
+    private val restrictedDirectories = mutableSetOf<String>()
     private var userConfigDirectoryVariablesAreRemoved = false
+    private var globalGitConfigPath = "/dev/null"
+    private var commandPath: String? = null
+    private var sandboxPathPrefix = ""
+    private var hookLoadoutBinary: HookLoadoutBinary = HookLoadoutBinary.Named(loadoutHelperExecutablePath())
+    private var commandLockPath: String? = null
 
     val userSettingsPath: String = "$xdgConfigRoot/loadout/config.json"
 
@@ -55,10 +75,20 @@ class E2eScenario private constructor(
         vararg args: String,
         workingDirectory: String = workspaceRoot,
     ): CommandResult =
-        withProcessContext(workingDirectory) {
-            withApplicationScope {
-                createLoadoutCommand(this).test(args.toList())
-            }.toCommandResult()
+        whileHoldingCommandLock {
+            withProcessContext(workingDirectory, commandEnvironment()) {
+                withApplicationScope {
+                    createLoadoutCommand(this).test(args.toList())
+                }.toCommandResult()
+            }
+        }
+
+    fun runGitAsLoadout(
+        vararg args: String,
+        workingDirectory: String = workspaceRoot,
+    ): GitCommandResult =
+        withProcessContext(workingDirectory, commandEnvironment()) {
+            provideGitCommandRunner().run(args.toList())
         }
 
     /**
@@ -78,12 +108,6 @@ class E2eScenario private constructor(
             environment = environment + processEnvironment()
         ).toCommandResult()
 
-    /**
-     * Runs git inside the harness sandbox.
-     *
-     * The harness-owned git overlay is authoritative. Caller-provided entries are additive only for
-     * keys the sandbox does not already manage.
-     */
     fun runGit(
         vararg args: String,
         workingDirectory: String = workspaceRoot,
@@ -93,7 +117,7 @@ class E2eScenario private constructor(
             "git",
             *args,
             workingDirectory = workingDirectory,
-            environment = environment + gitEnvironment()
+            environment = environment
         )
 
     fun initializeGitRepository(workingDirectory: String = workspaceRoot) {
@@ -125,21 +149,66 @@ class E2eScenario private constructor(
     }
 
     /** Expands untracked directories to their files. */
-    fun untrackedPathsInGitStatus(workingDirectory: String = workspaceRoot): List<String> {
-        val result = runGit("status", "--porcelain", "--untracked-files=all", workingDirectory = workingDirectory)
-        result.requireSuccess("git status")
-        return result.stdout
-            .lineSequence()
-            .filter { line -> line.startsWith(UNTRACKED_STATUS_PREFIX) }
-            .map { line -> line.removePrefix(UNTRACKED_STATUS_PREFIX) }
-            .toList()
-    }
+    fun untrackedPathsInGitStatus(workingDirectory: String = workspaceRoot): List<String> =
+        pathsInGitStatus(UNTRACKED_STATUS_PREFIX, workingDirectory)
 
-    fun readGitExcludeFile(): String? = readWorkspaceFile(GIT_EXCLUDE_FILE_PATH)
+    /** Expands ignored directories to their files. */
+    fun ignoredPathsInGitStatus(workingDirectory: String = workspaceRoot): List<String> =
+        pathsInGitStatus(IGNORED_STATUS_PREFIX, workingDirectory)
+
+    fun readGitExcludeFile(): String? = readWorkspaceFile(gitExcludeFilePath)
 
     /** Applies to every later command in the scenario. */
     fun removeUserConfigDirectoryVariables() {
         userConfigDirectoryVariablesAreRemoved = true
+    }
+
+    fun useGlobalGitConfig(path: String) {
+        globalGitConfigPath = path
+    }
+
+    /**
+     * Sets PATH for every later [runCommand] and [runGitAsLoadout].
+     * [runGit] and [runExternalCommand] keep the PATH of the sandbox.
+     */
+    fun useCommandPath(path: String) {
+        commandPath = path
+    }
+
+    /** Affects the same commands as [useCommandPath]. */
+    fun prependToCommandPath(directory: String) {
+        commandPath = "$directory:${commandPath ?: sanitizedProcessPath()}"
+    }
+
+    /** Sets LOADOUT_BIN, a path or a command name, for the hooks that git starts. The default is the built binary. */
+    fun useLoadoutBinaryInHooks(pathOrName: String) {
+        hookLoadoutBinary = HookLoadoutBinary.Named(pathOrName)
+    }
+
+    /** Unsets LOADOUT_BIN and puts [directory] first on the PATH of the sandbox. */
+    fun useLoadoutBinaryOnPathInHooks(directory: String) {
+        hookLoadoutBinary = HookLoadoutBinary.FoundOnPath
+        sandboxPathPrefix = "$directory:"
+    }
+
+    /** Holds the lock at [relativePath] during every later [runCommand], as another process would. */
+    fun lockDuringCommands(relativePath: String) {
+        commandLockPath = workspacePath(relativePath)
+    }
+
+    fun makeDirectoryReadOnly(relativePath: String) {
+        runExternalCommand("chmod", "u-w", relativePath).requireSuccess("chmod u-w $relativePath")
+        restrictedDirectories += relativePath
+    }
+
+    fun makeDirectoryInaccessible(path: String) {
+        runExternalCommand("chmod", "u-rwx", path).requireSuccess("chmod u-rwx $path")
+        restrictedDirectories += path
+    }
+
+    fun restoreDirectoryPermissions(path: String) {
+        runExternalCommand("chmod", "u+rwx", path).requireSuccess("chmod u+rwx $path")
+        restrictedDirectories -= path
     }
 
     fun writeUserSettingsFile(content: String) {
@@ -153,7 +222,8 @@ class E2eScenario private constructor(
 
     /** Excludes git's own directory. */
     fun listWorkspaceEntries(): List<String> {
-        val result = runExternalCommand("find", ".", "-mindepth", "1", "-not", "-path", "./.git*")
+        val result =
+            runExternalCommand("find", ".", "-mindepth", "1", "-not", "-path", "./.git", "-not", "-path", "./.git/*")
         result.requireSuccess("find workspace entries")
         return result.stdout.lineSequence().filter(String::isNotBlank).sorted().toList()
     }
@@ -181,6 +251,13 @@ class E2eScenario private constructor(
         val result = runExternalCommand("find", Constants.BACKUPS_DIR, "-type", "f")
         result.requireSuccess("find backups")
         return result.stdout.lineSequence().filter(String::isNotBlank).sorted().toList()
+    }
+
+    /** Returns one `ls -l` line for each path, which includes its modification time. */
+    fun listFileDetails(vararg relativePaths: String): String {
+        val result = runExternalCommand("ls", "-l", *relativePaths)
+        result.requireSuccess("list file details")
+        return result.stdout
     }
 
     fun currentTimeMillis(): Long = withScope { environmentRepository.currentTimeMillis() }
@@ -243,8 +320,13 @@ class E2eScenario private constructor(
 
     fun readWorkspaceFile(relativePath: String): String? = readFile(relativePath)
 
+    fun digestWorkspaceFile(relativePath: String): ContentDigest =
+        withScope {
+            Sha256FileDigestRepository(fileQueryRepository).digestFile(relativePath).unwrap("digest $relativePath")
+        }
+
     fun workspacePathIsSymbolicLink(relativePath: String): Boolean =
-        withScope { fileQueryRepository.isSymbolicLink(relativePath) }
+        withScope { fileQueryRepository.entryAt(relativePath) == Result.Success(PathEntry.SymbolicLink) }
 
     fun writeHomeFile(
         relativePath: String,
@@ -257,16 +339,12 @@ class E2eScenario private constructor(
 
     fun pathExists(path: String): Boolean = withScope { fileQueryRepository.fileExists(path) }
 
-    fun readLocalLoadoutState(): LocalLoadoutState? =
-        readWorkspaceFile(Constants.LOCAL_LOADOUT_STATE_FILE)?.let {
-            serializer.deserialize(it, LocalLoadoutState.serializer()).unwrap("deserialize local loadout state")
-        }
-
-    fun readLocalLoadoutStateFromDirectory(directory: String): LocalLoadoutState? =
-        readFile("$directory/${Constants.LOCAL_LOADOUT_STATE_FILE}")?.let {
-            serializer
-                .deserialize(it, LocalLoadoutState.serializer())
-                .unwrap("deserialize local loadout state in '$directory'")
+    fun readLocalLoadoutState(directory: String = workspaceRoot): LocalLoadoutState =
+        withScope(directory) {
+            when (val reading = localLoadoutStateRepository.loadLocalState()) {
+                is LocalLoadoutStateReading.Readable -> reading.state
+                is LocalLoadoutStateReading.Unreadable -> error(reading.error.message)
+            }
         }
 
     fun readRepositorySettings(): RepositorySettings? =
@@ -336,12 +414,13 @@ class E2eScenario private constructor(
     fun readGeneratedBody(fileName: String): String? = readGeneratedFile(fileName)?.stripGeneratedMetadata()
 
     override fun close() {
+        restrictedDirectories.filter(::pathExists).forEach(::restoreDirectoryPermissions)
         deleteRecursively(workspaceRoot)
         deleteRecursively(homeRoot)
         deleteRecursively(xdgConfigRoot)
     }
 
-    private fun writeFile(
+    fun writeFile(
         path: String,
         content: String,
     ) {
@@ -360,23 +439,52 @@ class E2eScenario private constructor(
             }
         }
 
-    private fun <T> withScope(block: ApplicationScope.() -> T): T =
-        withProcessContext {
+    private fun pathsInGitStatus(
+        statusPrefix: String,
+        workingDirectory: String,
+    ): List<String> {
+        val result =
+            runGit("status", "--porcelain", "--ignored", "--untracked-files=all", workingDirectory = workingDirectory)
+        result.requireSuccess("git status")
+        return result.stdout
+            .lineSequence()
+            .filter { line -> line.startsWith(statusPrefix) }
+            .map { line -> line.removePrefix(statusPrefix) }
+            .toList()
+    }
+
+    private fun <T> withScope(
+        workingDirectory: String = workspaceRoot,
+        block: ApplicationScope.() -> T,
+    ): T =
+        withProcessContext(workingDirectory) {
             withApplicationScope(block)
         }
 
     private fun <T> withProcessContext(
         workingDirectory: String = workspaceRoot,
+        environment: EnvironmentOverlay = processEnvironment(),
         block: () -> T,
     ): T =
         withWorkingDirectoryAndEnvironment(
             workingDirectory = workingDirectory,
-            environment = processEnvironment(),
+            environment = environment,
             block = block
         )
 
+    private fun <T> whileHoldingCommandLock(block: () -> T): T {
+        val lockPath = commandLockPath ?: return block()
+
+        return provideFileLock().whileHolding(lockPath) { Result.Success(block()) }.unwrap("lock $lockPath")
+    }
+
+    private fun commandEnvironment(): EnvironmentOverlay =
+        processEnvironment() + environmentOverlay {
+            commandPath?.let { path -> "PATH" setTo path }
+        }
+
     private fun processEnvironment(): EnvironmentOverlay =
-        environmentOverlay {
+        gitEnvironment() + environmentOverlay {
             if (userConfigDirectoryVariablesAreRemoved) {
                 unset("HOME", "XDG_CONFIG_HOME")
             } else {
@@ -386,7 +494,11 @@ class E2eScenario private constructor(
             "XDG_DATA_HOME" setTo homePath(".local/share")
             "XDG_STATE_HOME" setTo homePath(".local/state")
             "XDG_CACHE_HOME" setTo homePath(".cache")
-            "PATH" setTo sanitizedProcessPath()
+            "PATH" setTo sandboxPathPrefix + sanitizedProcessPath()
+            when (val binary = hookLoadoutBinary) {
+                is HookLoadoutBinary.Named -> "LOADOUT_BIN" setTo binary.pathOrName
+                HookLoadoutBinary.FoundOnPath -> unset("LOADOUT_BIN")
+            }
         }
 
     private fun gitEnvironment(): EnvironmentOverlay =
@@ -394,12 +506,31 @@ class E2eScenario private constructor(
             unset(
                 "GIT_DIR",
                 "GIT_WORK_TREE",
+                "GIT_IMPLICIT_WORK_TREE",
+                "GIT_COMMON_DIR",
+                "GIT_INDEX_FILE",
+                "GIT_OBJECT_DIRECTORY",
+                "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+                "GIT_SHALLOW_FILE",
+                "GIT_GRAFT_FILE",
+                "GIT_NO_REPLACE_OBJECTS",
+                "GIT_REPLACE_REF_BASE",
+                "GIT_PREFIX",
+                "GIT_NAMESPACE",
+                "GIT_CONFIG",
+                "GIT_CONFIG_PARAMETERS",
+                "GIT_CONFIG_COUNT",
+                "GIT_TEMPLATE_DIR",
+                "GIT_LITERAL_PATHSPECS",
+                "GIT_GLOB_PATHSPECS",
+                "GIT_NOGLOB_PATHSPECS",
+                "GIT_ICASE_PATHSPECS",
                 "GIT_AUTHOR_NAME",
                 "GIT_AUTHOR_EMAIL",
                 "GIT_COMMITTER_NAME",
                 "GIT_COMMITTER_EMAIL",
             )
-            "GIT_CONFIG_GLOBAL" setTo "/dev/null"
+            "GIT_CONFIG_GLOBAL" setTo globalGitConfigPath
             "GIT_CONFIG_SYSTEM" setTo "/dev/null"
             "GIT_CONFIG_NOSYSTEM" setTo "true"
             "GIT_CEILING_DIRECTORIES" setTo gitCeilingDirectories
@@ -456,7 +587,7 @@ class E2eScenario private constructor(
         private const val LOADOUT_E2E_HELPER_PATH_ENVIRONMENT_VARIABLE = "LOADOUT_E2E_HELPER_PATH"
         private const val HELPER_PRINT_ENVIRONMENT_COMMAND = "__printenv__"
         private const val UNTRACKED_STATUS_PREFIX = "?? "
-        private const val GIT_EXCLUDE_FILE_PATH = ".git/info/exclude"
+        private const val IGNORED_STATUS_PREFIX = "!! "
         private const val EXCLUDE_SECTION_END_PREFIX = "# <<< loadout ("
         private val DEFAULT_LOADOUT_HELPER_PATH =
             "${currentWorkingDirectory()}/scripts/e2e/${defaultLoadoutHelperFileName()}"

@@ -1,60 +1,36 @@
 package domain.usecase
 
-import domain.entity.LocalLoadoutState
+import domain.entity.LocalLoadoutStateReading
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
-import domain.policy.OutputFilePath
+import domain.repository.LocalLoadoutStateRepository
 
 class CheckLoadoutSyncUseCase(
-    private val getLocalLoadoutState: GetLocalLoadoutStateUseCase,
+    private val localLoadoutStateRepository: LocalLoadoutStateRepository,
     private val getLoadout: GetLoadoutUseCase,
     private val composeLoadout: ComposeLoadoutUseCase,
     private val getRepositorySettings: GetRepairableRepositorySettingsUseCase,
-    private val resolveOutputFiles: ResolveOutputFilesUseCase,
+    private val prepareLoadoutActivation: PrepareLoadoutActivationUseCase,
 ) {
     operator fun invoke(): Result<LoadoutSyncState, LoadoutError> =
-        when (val reading = getLocalLoadoutState()) {
+        when (val reading = localLoadoutStateRepository.loadLocalState()) {
             is LocalLoadoutStateReading.Unreadable ->
                 Result.Success(LoadoutSyncState.UnreadableLocalState(reading.error))
 
             is LocalLoadoutStateReading.Readable ->
-                when (val state = reading.state) {
-                    LocalLoadoutState.Inactive -> Result.Success(LoadoutSyncState.NoCurrentLoadout)
-                    is LocalLoadoutState.Active -> checkActiveLoadout(state)
-                }
+                reading.state.activeLoadoutName?.let(::planNextSync)
+                    ?: Result.Success(LoadoutSyncState.NoCurrentLoadout)
         }
 
-    private fun checkActiveLoadout(state: LocalLoadoutState.Active): Result<LoadoutSyncState, LoadoutError> =
-        getLoadout(state.loadoutName)
-            .flatMap { loadout -> composeLoadout(loadout) }
+    private fun planNextSync(activeLoadoutName: String): Result<LoadoutSyncState, LoadoutError> =
+        getLoadout(activeLoadoutName)
+            .flatMap(composeLoadout::invoke)
             .flatMap { composedOutput ->
-                getRepositorySettings()
-                    .flatMap { repair -> resolveOutputFiles(repair.settings) }
-                    .map { resolution ->
-                        LoadoutSyncState.Active(
-                            fragments =
-                            if (composedOutput.metadata.contentHash == state.lastWrite.composedContentHash) {
-                                FragmentsSyncState.UpToDate
-                            } else {
-                                FragmentsSyncState.ChangedSinceLastComposition
-                            },
-                            outputFiles = outputFilesSyncState(state.lastWrite.outputFiles, resolution.outputFiles),
-                        )
-                    }
+                getRepositorySettings().flatMap { repair ->
+                    prepareLoadoutActivation(
+                        PrepareLoadoutActivationInput(composedOutput, repair, adoptedPaths = emptySet())
+                    )
+                }
             }
-}
-
-private fun outputFilesSyncState(
-    writtenOutputFiles: Set<String>,
-    outputFiles: List<OutputFilePath>,
-): OutputFilesSyncState {
-    val configuredOutputFiles = outputFiles.map(OutputFilePath::value)
-    val addedOutputFiles = configuredOutputFiles.filterNot { outputFile -> outputFile in writtenOutputFiles }
-    val removedOutputFiles = writtenOutputFiles.filterNot { outputFile -> outputFile in configuredOutputFiles }
-
-    return if (addedOutputFiles.isEmpty() && removedOutputFiles.isEmpty()) {
-        OutputFilesSyncState.UpToDate
-    } else {
-        OutputFilesSyncState.ChangedSinceLastWrite(addedOutputFiles, removedOutputFiles)
-    }
+            .map(LoadoutSyncState::Active)
 }

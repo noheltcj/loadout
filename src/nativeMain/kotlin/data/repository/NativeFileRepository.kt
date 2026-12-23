@@ -2,9 +2,14 @@ package data.repository
 
 import data.filesystem.CanonicalPathResolver
 import data.platform.platformCanonicalPath
-import data.platform.platformIsSymbolicLink
+import data.platform.platformCreateFileLike
+import data.platform.platformFlush
+import data.platform.platformIsSameFile
 import data.platform.platformMakeExecutable
 import data.platform.platformMkdir
+import data.platform.platformPathEntry
+import data.platform.platformReplaceFile
+import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.repository.FileMutationRepository
@@ -26,14 +31,18 @@ import platform.posix.S_IFMT
 import platform.posix.S_IFREG
 import platform.posix.access
 import platform.posix.closedir
+import platform.posix.errno
 import platform.posix.fclose
+import platform.posix.ferror
 import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fwrite
 import platform.posix.opendir
 import platform.posix.readdir
+import platform.posix.set_posix_errno
 import platform.posix.stat
 import platform.posix.unlink
+import kotlin.random.Random
 
 @OptIn(ExperimentalForeignApi::class)
 class NativeFileRepository : FileQueryRepository, FileMutationRepository, CanonicalPathResolver {
@@ -46,7 +55,7 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
 
             try {
                 // Decoding once, after every byte is read, keeps characters that straddle two reads intact.
-                Result.Success(readAllBytes(file).decodeToString())
+                readAllBytes(file, path).map(ByteArray::decodeToString)
             } finally {
                 fclose(file)
             }
@@ -63,7 +72,7 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
                 )
 
             try {
-                Result.Success(readAllBytes(file))
+                readAllBytes(file, path)
             } finally {
                 fclose(file)
             }
@@ -87,11 +96,13 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
                 var contentSize = 0
 
                 while (contentSize < byteLimit) {
-                    val bytesRead = content.usePinned { pinned ->
-                        fread(pinned.addressOf(contentSize), 1u, (byteLimit - contentSize).toULong(), file).toInt()
+                    when (val bytesRead = readBytes(file, path, content, contentSize)) {
+                        is Result.Error -> return bytesRead
+                        is Result.Success -> {
+                            if (bytesRead.value == 0) break
+                            contentSize += bytesRead.value
+                        }
                     }
-                    if (bytesRead == 0) break
-                    contentSize += bytesRead
                 }
 
                 Result.Success(content.copyOf(contentSize))
@@ -106,56 +117,56 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
     override fun writeFile(
         path: String,
         content: String,
-    ): Result<Unit, LoadoutError.FileSystemError> {
-        return try {
-            val file =
-                fopen(path, "w") ?: return Result.Error(
-                    LoadoutError.FileSystemError("Cannot create file: $path"),
-                )
+    ): Result<Unit, LoadoutError.FileSystemError> =
+        fopen(path, "wb")
+            ?.let { file -> writeContent(file, path, content) }
+            ?: cannotCreate(path)
 
-            try {
-                val bytes = content.encodeToByteArray()
-                bytes.usePinned { pinned ->
-                    val written = fwrite(pinned.addressOf(0), 1u, bytes.size.toULong(), file)
-                    if (written != bytes.size.toULong()) {
-                        return Result.Error(LoadoutError.FileSystemError("Failed to write complete file: $path"))
-                    }
-                }
-                Result.Success(Unit)
-            } finally {
-                fclose(file)
+    override fun replaceFile(
+        path: String,
+        content: String,
+    ): Result<Unit, LoadoutError.FileSystemError> {
+        val replacementPath = temporarySiblingOf(path)
+        val directory = path.substringBeforeLast('/', missingDelimiterValue = "the current directory")
+        val replacement =
+            platformCreateFileLike(modelPath = path, path = replacementPath) ?: return Result.Error(
+                LoadoutError.FileSystemError("Cannot write file: $path (cannot create a temporary file in $directory)"),
+            )
+        val message =
+            when {
+                writeContent(replacement, replacementPath, content) is Result.Error ->
+                    "Cannot write file: $path (could not write a complete temporary file in $directory)"
+
+                !platformReplaceFile(replacementPath, path) -> "Cannot write file: $path"
+                else -> return Result.Success(Unit)
             }
-        } catch (e: Exception) {
-            Result.Error(LoadoutError.FileSystemError("Error writing file: $path", e))
-        }
+
+        unlink(replacementPath)
+        return Result.Error(LoadoutError.FileSystemError(message))
     }
 
     override fun copyFile(
         sourcePath: String,
         destinationPath: String,
     ): Result<Unit, LoadoutError.FileSystemError> {
+        val source =
+            fopen(sourcePath, "rb") ?: return Result.Error(
+                LoadoutError.FileSystemError("Cannot open file: $sourcePath"),
+            )
+
         return try {
-            val source =
-                fopen(sourcePath, "rb") ?: return Result.Error(
-                    LoadoutError.FileSystemError("Cannot open file: $sourcePath"),
-                )
+            val destination =
+                platformCreateFileLike(modelPath = sourcePath, path = destinationPath)
+                    ?: return cannotCreate(destinationPath)
 
-            try {
-                val destination =
-                    fopen(destinationPath, "wb") ?: return Result.Error(
-                        LoadoutError.FileSystemError("Cannot create file: $destinationPath"),
-                    )
-
-                try {
-                    copyBytes(source, destination, destinationPath)
-                } finally {
-                    fclose(destination)
-                }
-            } finally {
-                fclose(source)
+            writeAndClose(destination, destinationPath) {
+                copyBytes(source, sourcePath, destination, destinationPath)
+            }.mapError { error ->
+                unlink(destinationPath)
+                error
             }
-        } catch (e: Exception) {
-            Result.Error(LoadoutError.FileSystemError("Error copying file: $sourcePath", e))
+        } finally {
+            fclose(source)
         }
     }
 
@@ -174,7 +185,15 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
 
     override fun isRegularFile(path: String): Boolean = fileType(path) == S_IFREG.toUInt()
 
-    override fun isSymbolicLink(path: String): Boolean = platformIsSymbolicLink(path)
+    override fun entryAt(path: String): Result<PathEntry, LoadoutError> =
+        platformPathEntry(path)
+            ?.let { entry -> Result.Success(entry) }
+            ?: Result.Error(LoadoutError.FileSystemError("Cannot access path: $path"))
+
+    override fun isSameFile(
+        firstPath: String,
+        secondPath: String,
+    ): Boolean = platformIsSameFile(firstPath, secondPath)
 
     override fun canonicalPath(path: String): Result<String, LoadoutError> =
         try {
@@ -186,12 +205,13 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
         }
 
     override fun createDirectory(path: String): Result<Unit, LoadoutError> =
-        if (fileExists(path)) {
+        if (isDirectory(path)) {
             Result.Success(Unit)
         } else {
             try {
                 val result = platformMkdir(path)
-                if (result == 0) {
+                // Another process can create the directory first.
+                if (result == 0 || isDirectory(path)) {
                     Result.Success(Unit)
                 } else {
                     Result.Error(LoadoutError.FileSystemError("Failed to create directory: $path"))
@@ -227,18 +247,32 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
 
             try {
                 while (true) {
-                    val entry = readdir(dir) ?: break
+                    set_posix_errno(0)
+                    val entry = readdir(dir)
+                    if (entry == null) {
+                        if (errno == 0) break
+                        return Result.Error(LoadoutError.FileSystemError("Error reading directory: $directory"))
+                    }
                     val name = entry.pointed.d_name.toKString()
 
                     if (name == "." || name == "..") continue
 
                     val fullPath = "$directory/$name"
-                    val isFile = access(fullPath, F_OK) == 0 && !isDirectory(fullPath)
+                    val matchesExtension = extension == null || name.endsWith(".$extension")
 
-                    if (isFile) {
-                        val matchesExtension = extension == null || name.endsWith(".$extension")
-                        if (matchesExtension) {
-                            files.add(fullPath)
+                    if (matchesExtension) {
+                        when (platformPathEntry(fullPath)) {
+                            PathEntry.Absent,
+                            PathEntry.Directory,
+                            -> Unit
+
+                            PathEntry.SymbolicLink -> if (!isDirectory(fullPath)) files.add(fullPath)
+                            PathEntry.RegularFile,
+                            PathEntry.Other,
+                            -> files.add(fullPath)
+
+                            null ->
+                                return Result.Error(LoadoutError.FileSystemError("Cannot access path: $fullPath"))
                         }
                     }
                 }
@@ -264,37 +298,106 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
             Result.Error(LoadoutError.FileSystemError("Error deleting file: $path", e))
         }
 
-    private fun readAllBytes(file: CPointer<FILE>): ByteArray {
+    private fun readAllBytes(
+        file: CPointer<FILE>,
+        path: String,
+    ): Result<ByteArray, LoadoutError.FileSystemError> {
         var content = ByteArray(READ_BUFFER_BYTES)
         var contentSize = 0
 
         while (true) {
             if (contentSize == content.size) content = content.copyOf(content.size * 2)
 
-            val bytesRead = content.usePinned { pinned ->
-                fread(pinned.addressOf(contentSize), 1u, (content.size - contentSize).toULong(), file).toInt()
+            when (val bytesRead = readBytes(file, path, content, contentSize)) {
+                is Result.Error -> return bytesRead
+                is Result.Success -> {
+                    if (bytesRead.value == 0) return Result.Success(content.copyOf(contentSize))
+                    contentSize += bytesRead.value
+                }
             }
-            if (bytesRead == 0) return content.copyOf(contentSize)
-            contentSize += bytesRead
         }
     }
 
+    private fun cannotCreate(path: String): Result.Error<LoadoutError.FileSystemError> =
+        Result.Error(LoadoutError.FileSystemError("Cannot create file: $path"))
+
+    private fun writeContent(
+        file: CPointer<FILE>,
+        path: String,
+        content: String,
+    ): Result<Unit, LoadoutError.FileSystemError> =
+        writeAndClose(file, path) {
+            val bytes = content.encodeToByteArray()
+            writeBytes(file, path, bytes, bytes.size)
+        }
+
+    /** Reports a failed flush or close, either of which can lose bytes that [write] appeared to write. */
+    private fun writeAndClose(
+        file: CPointer<FILE>,
+        path: String,
+        write: () -> Result<Unit, LoadoutError.FileSystemError>,
+    ): Result<Unit, LoadoutError.FileSystemError> {
+        val result = write()
+        val isFlushed = platformFlush(file)
+        val isClosed = fclose(file) == 0
+
+        return if (result is Result.Success && !(isFlushed && isClosed)) incompleteWrite(path) else result
+    }
+
+    private fun writeBytes(
+        file: CPointer<FILE>,
+        path: String,
+        bytes: ByteArray,
+        byteCount: Int,
+    ): Result<Unit, LoadoutError.FileSystemError> {
+        if (byteCount == 0) return Result.Success(Unit)
+
+        val bytesWritten =
+            bytes.usePinned { pinned -> fwrite(pinned.addressOf(0), 1u, byteCount.toULong(), file) }
+
+        return if (bytesWritten == byteCount.toULong()) Result.Success(Unit) else incompleteWrite(path)
+    }
+
+    private fun incompleteWrite(path: String): Result.Error<LoadoutError.FileSystemError> =
+        Result.Error(LoadoutError.FileSystemError("Failed to write complete file: $path"))
+
     private fun copyBytes(
         source: CPointer<FILE>,
+        sourcePath: String,
         destination: CPointer<FILE>,
         destinationPath: String,
     ): Result<Unit, LoadoutError.FileSystemError> {
         val buffer = ByteArray(COPY_BUFFER_BYTES)
 
         while (true) {
-            val bytesRead =
-                buffer.usePinned { pinned -> fread(pinned.addressOf(0), 1u, buffer.size.toULong(), source) }
-            if (bytesRead == 0uL) return Result.Success(Unit)
+            when (val bytesRead = readBytes(source, sourcePath, buffer, offset = 0)) {
+                is Result.Error -> return bytesRead
+                is Result.Success -> {
+                    if (bytesRead.value == 0) return Result.Success(Unit)
 
-            val bytesWritten = buffer.usePinned { pinned -> fwrite(pinned.addressOf(0), 1u, bytesRead, destination) }
-            if (bytesWritten != bytesRead) {
-                return Result.Error(LoadoutError.FileSystemError("Failed to write complete file: $destinationPath"))
+                    val writeResult = writeBytes(destination, destinationPath, buffer, bytesRead.value)
+                    if (writeResult is Result.Error) return writeResult
+                }
             }
+        }
+    }
+
+    /** Fills [buffer] from [offset] and returns the number of bytes read, which is 0 only at the end of the file. */
+    private fun readBytes(
+        file: CPointer<FILE>,
+        path: String,
+        buffer: ByteArray,
+        offset: Int,
+    ): Result<Int, LoadoutError.FileSystemError> {
+        val bytesRead =
+            buffer.usePinned { pinned ->
+                fread(pinned.addressOf(offset), 1u, (buffer.size - offset).toULong(), file).toInt()
+            }
+
+        return if (bytesRead == 0 && ferror(file) != 0) {
+            Result.Error(LoadoutError.FileSystemError("Error reading file: $path"))
+        } else {
+            Result.Success(bytesRead)
         }
     }
 
@@ -313,6 +416,14 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
             return statBuf.st_mode.toUInt() and S_IFMT.toUInt()
         }
     }
+}
+
+/** On the same file system as [path], because a rename cannot cross file systems. */
+private fun temporarySiblingOf(path: String): String {
+    val fileNameStart = path.lastIndexOfAny(charArrayOf('/', '\\')) + 1
+    val randomSuffix = Random.nextLong().toULong().toString(radix = 16).padStart(length = 16, padChar = '0')
+
+    return "${path.substring(0, fileNameStart)}.${path.substring(fileNameStart)}.loadout-$randomSuffix.tmp"
 }
 
 private const val READ_BUFFER_BYTES = 8_192

@@ -1,5 +1,7 @@
 package data.repository
 
+import data.filesystem.isCertainlyAbsent
+import data.filesystem.rejectUnresolvableLink
 import data.serialization.JsonSerializer
 import domain.entity.RepositorySettings
 import domain.entity.error.LoadoutError
@@ -15,17 +17,18 @@ class FileBasedRepositorySettingsRepository(
     private val repositorySettingsFile: String,
 ) : RepositorySettingsRepository {
     override fun loadRepositorySettings(): Result<RepositorySettings, LoadoutError> =
-        if (!fileQueryRepository.fileExists(repositorySettingsFile)) {
+        if (fileQueryRepository.isCertainlyAbsent(repositorySettingsFile)) {
             Result.Success(RepositorySettings())
         } else {
             fileQueryRepository
                 .readFile(repositorySettingsFile)
+                .mapError<LoadoutError> { LoadoutError.RepairableRepositorySettingsError(it.message, it.cause) }
                 .flatMap { content ->
                     serializer
                         .deserialize(content, RepositorySettings.serializer())
                         .mapError<LoadoutError> {
                             LoadoutError.RepairableRepositorySettingsError(
-                                "Failed to parse repository settings: ${it.message}",
+                                "Failed to parse repository settings: ${it.message?.lineSequence()?.first()}",
                                 it
                             )
                         }
@@ -39,8 +42,9 @@ class FileBasedRepositorySettingsRepository(
                 LoadoutError.ConfigurationError("Failed to serialize repository settings: ${it.message}", it)
             }
             .flatMap { json ->
-                fileMutationRepository
-                    .writeFile(repositorySettingsFile, json)
+                fileQueryRepository
+                    .rejectUnresolvableLink(repositorySettingsFile)
+                    .flatMap { fileMutationRepository.writeFile(repositorySettingsFile, json) }
                     .mapError {
                         LoadoutError.ConfigurationError(
                             "Failed to write repository settings file: ${it.message}",

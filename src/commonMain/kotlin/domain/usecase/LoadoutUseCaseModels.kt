@@ -3,12 +3,6 @@ package domain.usecase
 import domain.entity.Loadout
 import domain.entity.error.LoadoutError
 
-sealed interface LoadoutOutputTarget {
-    data object StandardOutput : LoadoutOutputTarget
-
-    data object ConfiguredOutputFiles : LoadoutOutputTarget
-}
-
 sealed interface CurrentLoadoutSelection {
     data object None : CurrentLoadoutSelection
 
@@ -34,22 +28,6 @@ sealed interface LoadoutSyncState {
     ) : LoadoutSyncState
 
     data class Active(
-        val fragments: FragmentsSyncState,
-        val outputFiles: OutputFilesSyncState,
+        val nextActivation: PreparedLoadoutActivation,
     ) : LoadoutSyncState
-}
-
-sealed interface FragmentsSyncState {
-    data object UpToDate : FragmentsSyncState
-
-    data object ChangedSinceLastComposition : FragmentsSyncState
-}
-
-sealed interface OutputFilesSyncState {
-    data object UpToDate : OutputFilesSyncState
-
-    data class ChangedSinceLastWrite(
-        val addedOutputFiles: List<String>,
-        val removedOutputFiles: List<String>,
-    ) : OutputFilesSyncState
 }

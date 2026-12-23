@@ -1,10 +1,10 @@
 package e2e.support
 
 import cli.Constants
+import domain.entity.ContentDigest
 import domain.entity.Loadout
-import domain.entity.LocalLoadoutState
-import domain.entity.OutputFilesWrite
 import domain.entity.RepositorySettings
+import domain.policy.OutputFilePath
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -66,12 +66,19 @@ fun E2eScenario.shouldBeHiddenFromGitStatus(
     untrackedPathsInGitStatus(workingDirectory).shouldNotContainAnyOf(paths.toList())
 }
 
+fun E2eScenario.shouldBeIgnoredInGitStatus(
+    path: String,
+    workingDirectory: String = workspaceRoot,
+) {
+    ignoredPathsInGitStatus(workingDirectory) shouldContain path
+}
+
 fun E2eScenario.shouldHideDirectoryFromGitStatus(directory: String) {
     untrackedPathsInGitStatus().filter { path -> path.startsWith("$directory/") }.shouldBeEmpty()
 }
 
-fun E2eScenario.shouldHaveNoUntrackedFilesInGitStatus() {
-    untrackedPathsInGitStatus().shouldBeEmpty()
+fun E2eScenario.shouldHaveNoUntrackedFilesInGitStatus(workingDirectory: String = workspaceRoot) {
+    untrackedPathsInGitStatus(workingDirectory).shouldBeEmpty()
 }
 
 fun E2eScenario.shouldHaveWorktreeExcludeSection(worktreeKey: String) {
@@ -87,6 +94,19 @@ fun E2eScenario.shouldListOnlyInWorktreeExcludeSection(
     vararg patterns: String,
 ) {
     readWorktreeExcludePatterns(worktreeKey).shouldContainExactly(*patterns)
+}
+
+fun E2eScenario.shouldBeIgnoredByWorktreeExcludeSection(
+    path: String,
+    worktreeKey: String,
+) {
+    val (source, ruleLineNumber) = runGit("check-ignore", "-v", path).stdout.split(':')
+    source shouldBe gitExcludeFilePath
+    readGitExcludeFile()
+        .orEmpty()
+        .lines()
+        .take(ruleLineNumber.toInt())
+        .last { line -> line.startsWith("# >>> loadout (") } shouldBe worktreeExcludeSectionStartMarker(worktreeKey)
 }
 
 fun E2eScenario.requireBackupPath(originalPath: String): String =
@@ -152,14 +172,15 @@ fun E2eScenario.requireRepositorySettings(): RepositorySettings = readRepository
 
 fun E2eScenario.requireLoadout(name: String): Loadout = readLoadout(name).shouldNotBeNull()
 
-val LocalLoadoutState?.activeLoadoutName: String?
-    get() = (this as? LocalLoadoutState.Active)?.loadoutName
+fun E2eScenario.readManagedPaths(): List<String> =
+    readLocalLoadoutState().managedOutputs.keys.map(OutputFilePath::value)
 
-private val LocalLoadoutState?.lastWrite: OutputFilesWrite?
-    get() = (this as? LocalLoadoutState.Active)?.lastWrite
+fun E2eScenario.requireRecordedDigest(path: String = claudeFilePath): ContentDigest =
+    readLocalLoadoutState().managedOutputs[OutputFilePath(path)].shouldNotBeNull()
 
-fun E2eScenario.requireLastComposedContentHash(): String =
-    readLocalLoadoutState().lastWrite.shouldNotBeNull().composedContentHash
+fun E2eScenario.shouldHaveRecordedCurrentContentOf(path: String) {
+    requireRecordedDigest(path) shouldBe digestWorkspaceFile(path)
+}
 
 fun E2eScenario.requireGeneratedBody(fileName: String = claudeFilePath): String =
     readGeneratedBody(fileName).shouldNotBeNull()
@@ -178,10 +199,6 @@ fun E2eScenario.shouldHaveGitLocalConfig(
     workingDirectory: String? = null,
 ) {
     readGitLocalConfig(key, workingDirectory = workingDirectory ?: workspaceRoot) shouldBe expected
-}
-
-fun E2eScenario.shouldHaveUnchangedLastComposedContentHash(previousHash: String) {
-    readLocalLoadoutState().lastWrite?.composedContentHash shouldBe previousHash
 }
 
 fun E2eScenario.shouldHaveLoadoutFragments(

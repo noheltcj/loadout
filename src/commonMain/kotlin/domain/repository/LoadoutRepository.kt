@@ -13,5 +13,6 @@ interface LoadoutRepository {
 
     fun delete(name: String): Result<Unit, LoadoutError>
 
+    /** True when saving [name] would replace a file, even one whose name differs only by case. */
     fun exists(name: String): Boolean
 }

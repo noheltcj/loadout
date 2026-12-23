@@ -50,6 +50,7 @@ fun createLoadoutCommand(applicationScope: ApplicationScope): CliktCommand =
         ConfigCommand(
             getRepositorySettings = applicationScope.getRepairableRepositorySettings,
             updateRepositorySettings = applicationScope.updateRepositorySettings,
+            ignoreFragmentsHomes = applicationScope.ignoreFragmentsHomes,
             resolveOutputFiles = applicationScope.resolveOutputFiles,
             getUserSettings = applicationScope.getUserSettings,
             updateUserSettings = applicationScope.updateUserSettings

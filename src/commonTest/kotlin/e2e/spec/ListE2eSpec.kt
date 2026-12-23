@@ -5,6 +5,7 @@ package e2e.spec
 import e2e.support.E2eBehaviorSuite
 import e2e.support.ScenarioSeed
 import e2e.support.action
+import e2e.support.andThen
 import e2e.support.firstFragmentPath
 import e2e.support.givenConfigPointsAtDeletedLoadout
 import e2e.support.givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition
@@ -57,6 +58,26 @@ class ListE2eSpec : E2eBehaviorSuite({
 
                 then("it lists fragment paths under each loadout") {
                     execution.result.stdout.shouldContain(firstFragmentPath)
+                }
+            }
+
+            given("another loadout has a name that starts with a hyphen") {
+                val loadoutNameStartsWithHyphen: ScenarioSeed =
+                    loadoutsExist.andThen {
+                        seedLoadout("-gamma")
+                    }
+
+                action("loadout list is run") {
+                    val execution by memoizedAction("list", seed = loadoutNameStartsWithHyphen)
+
+                    then("it reports the loadout file and the name rule") {
+                        execution.result.stderr shouldContain
+                            Regex("Invalid loadout \\.loadouts/-gamma\\.json: .*must not start with a hyphen")
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
                 }
             }
         }

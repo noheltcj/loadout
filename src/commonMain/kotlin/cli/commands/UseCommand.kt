@@ -1,6 +1,10 @@
 package cli.commands
 
+import cli.commands.extension.adoptOption
 import cli.commands.extension.echoLoadoutActivation
+import cli.commands.extension.isComplete
+import cli.commands.extension.requireNoAdoptions
+import cli.echoError
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
 import com.github.ajalt.clikt.core.ProgramResult
@@ -8,50 +12,59 @@ import com.github.ajalt.clikt.parameters.arguments.argument
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
-import domain.usecase.LoadoutOutputTarget
+import domain.usecase.UseLoadoutInput
 import domain.usecase.UseLoadoutResult
 import domain.usecase.UseLoadoutUseCase
 
 class UseCommand(
     private val useLoadout: UseLoadoutUseCase,
 ) : CliktCommand(
-    name = "use",
-) {
+    name = COMMAND_NAME,
+),
+    ReportsOutputFiles {
     override fun help(context: Context): String = "Switch to and compose a loadout"
 
     private val loadoutName by argument("name", help = "Name of the loadout to use")
 
-    private val stdOutOnly by option("--std-out")
+    private val stdOutOnly by option(STANDARD_OUTPUT_OPTION)
         .flag(default = false)
         .help("Print to std-out without writing files")
 
-    // TODO: Inherit global --config option from main CLI
+    private val adoptedPaths by adoptOption()
 
     override fun run() {
-        val outputTarget =
+        val input =
             if (stdOutOnly) {
-                LoadoutOutputTarget.StandardOutput
+                requireNoAdoptions(adoptedPaths, conflictingOption = STANDARD_OUTPUT_OPTION)
+                UseLoadoutInput.Print(loadoutName)
             } else {
-                LoadoutOutputTarget.ConfiguredOutputFiles
+                UseLoadoutInput.Activate(loadoutName, adoptedPaths)
             }
 
-        useLoadout(loadoutName = loadoutName, outputTarget = outputTarget).fold(
+        useLoadout(input).fold(
             onSuccess = { useResult ->
                 when (useResult) {
                     is UseLoadoutResult.PrintedToStandardOutput -> echo(useResult.composedOutput.content)
 
-                    is UseLoadoutResult.Activated ->
+                    is UseLoadoutResult.Activated -> {
                         echoLoadoutActivation(
                             activation = useResult.activation,
-                            loadoutName = useResult.loadout.name,
-                            composedContentLength = useResult.composedOutput.content.length
+                            composedContentLength = useResult.composedOutput.content.length,
+                            retryArguments = listOf(COMMAND_NAME, loadoutName),
                         )
+                        if (!useResult.activation.isComplete) throw ProgramResult(1)
+                    }
                 }
             },
             onError = { error ->
-                echo(error.message, err = true)
+                echoError(error)
                 throw ProgramResult(1)
             },
         )
+    }
+
+    companion object {
+        private const val COMMAND_NAME = "use"
+        private const val STANDARD_OUTPUT_OPTION = "--std-out"
     }
 }

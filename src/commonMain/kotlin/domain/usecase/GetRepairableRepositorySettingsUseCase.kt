@@ -22,7 +22,7 @@ class GetRepairableRepositorySettingsUseCase(
                         Result.Success(
                             RepositorySettingsRepair(
                                 settings = RepositorySettings(),
-                                warnings = listOf(RepositorySettingsRepairWarning.UnreadableSettingsReplaced(error)),
+                                warnings = listOf(RepositorySettingsRepairWarning.UnreadableSettingsIgnored(error)),
                             )
                         )
                     else -> result

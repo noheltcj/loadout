@@ -1,118 +1,157 @@
 package domain.usecase
 
+import domain.entity.CompletedBackup
+import domain.entity.ConflictReason
 import domain.entity.LoadoutFileLocations
-import domain.entity.OutputFileBackup
+import domain.entity.LocalLoadoutStateReading
+import domain.entity.OutputBackupFailure
 import domain.entity.OutputFileBackupReason
-import domain.entity.ReplacedFile
+import domain.entity.PathEntry
+import domain.entity.PreparationFailure
+import domain.entity.RequestedOutputAction
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
+import domain.entity.packaging.mapResults
 import domain.policy.MARKDOWN_EXTENSION
 import domain.policy.formatBackupTimestamp
 import domain.policy.parentDirectories
 import domain.repository.EnvironmentRepository
+import domain.repository.FileDigestRepository
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
 
 private const val BACKUP_SUFFIX = ".backup"
 
-data class BackUpOutputFileInput(
-    val originalPath: String,
-    val original: ReplacedFile,
-    val origin: UserContentOrigin,
+data class BackUpOutputFilesInput(
+    val localState: LocalLoadoutStateReading,
+    val adoptions: List<RequestedOutputAction.Adopt>,
+    val fragmentsHome: String,
 )
 
-/** The `.backup` suffix keeps agents that discover instruction files in subdirectories from reading backups. */
+/**
+ * Also copies an unreadable local state, because the next save replaces it.
+ * The `.backup` suffix keeps agents that discover instruction files in subdirectories from reading backups.
+ */
 class BackUpOutputFilesUseCase(
     private val fileQueryRepository: FileQueryRepository,
     private val fileMutationRepository: FileMutationRepository,
+    private val fileDigestRepository: FileDigestRepository,
     private val environmentRepository: EnvironmentRepository,
-    private val getRepositorySettings: GetRepairableRepositorySettingsUseCase,
     private val loadoutFileLocations: LoadoutFileLocations,
 ) {
-    operator fun invoke(files: List<BackUpOutputFileInput>): Result<List<OutputFileBackup>, LoadoutError> =
-        if (files.isEmpty()) {
-            Result.Success(emptyList())
-        } else {
-            getRepositorySettings().flatMap { repair ->
-                backUpAll(files, unoccupiedBackupDirectory(), repair.settings.fragmentsHome)
-            }
-        }
+    operator fun invoke(input: BackUpOutputFilesInput): Result<List<CompletedBackup>, PreparationFailure> {
+        val backupDirectory = unoccupiedBackupDirectory()
 
-    private fun backUpAll(
-        files: List<BackUpOutputFileInput>,
-        backupDirectory: String,
-        fragmentsHome: String,
-    ): Result<List<OutputFileBackup>, LoadoutError> {
-        val initialResult: Result<List<OutputFileBackup>, LoadoutError> = Result.Success(emptyList())
-
-        return files.fold(initialResult) { result, file ->
-            result.flatMap { backups ->
-                backUp(
-                    file = file,
-                    backupDirectory = backupDirectory,
-                    fragmentsHome = fragmentsHome,
-                    reservedFragmentPaths = backups.mapNotNull(OutputFileBackup::suggestedFragmentPath).toSet(),
-                ).map { backup -> backups + backup }
-            }
+        return backUpUnreadableState(input.localState, backupDirectory).flatMap { stateBackups ->
+            backUpAdoptedFiles(input, backupDirectory, stateBackups)
         }
     }
 
-    private fun backUp(
-        file: BackUpOutputFileInput,
+    private fun backUpUnreadableState(
+        localState: LocalLoadoutStateReading,
         backupDirectory: String,
-        fragmentsHome: String,
-        reservedFragmentPaths: Set<String>,
-    ): Result<OutputFileBackup, LoadoutError> {
-        val backupPath = "$backupDirectory/${file.originalPath}$BACKUP_SUFFIX"
+    ): Result<List<CompletedBackup>, PreparationFailure> =
+        when (localState) {
+            is LocalLoadoutStateReading.Readable -> Result.Success(emptyList())
+            is LocalLoadoutStateReading.Unreadable -> {
+                val statePath = localState.error.path
+                val backupPath = "$backupDirectory/$statePath$BACKUP_SUFFIX"
 
-        return refuseSymbolicLinks(backupPath)
-            .flatMap { fileMutationRepository.createDirectories(backupPath.substringBeforeLast('/')) }
-            .flatMap { fileMutationRepository.copyFile(file.originalPath, backupPath) }
-            .mapError { error ->
-                LoadoutError.FileSystemError(
-                    "Could not back up ${file.originalPath}, so no output files were written: ${error.message}",
-                    error.cause,
+                copyToBackup(statePath, backupPath)
+                    .map { listOf(CompletedBackup.UnreadableLocalState(statePath, backupPath)) }
+                    .mapError { error -> PreparationFailure.LocalStateNotBackedUp(statePath, error) }
+            }
+        }
+
+    private fun backUpAdoptedFiles(
+        input: BackUpOutputFilesInput,
+        backupDirectory: String,
+        stateBackups: List<CompletedBackup>,
+    ): Result<List<CompletedBackup>, PreparationFailure> {
+        val backups = mutableListOf<CompletedBackup.OutputFile>()
+
+        for (adoption in input.adoptions) {
+            val backupPath = "$backupDirectory/${adoption.path.value}$BACKUP_SUFFIX"
+            val result = backUpInspectedContent(adoption, backupPath)
+            if (result is Result.Error) {
+                return Result.Error(
+                    PreparationFailure.OutputNotBackedUp(adoption.path, result.error, stateBackups + backups)
                 )
             }
-            .map {
-                OutputFileBackup(
-                    originalPath = file.originalPath,
+            backups +=
+                CompletedBackup.OutputFile(
+                    originalPath = adoption.path,
                     backupPath = backupPath,
-                    original = file.original,
-                    reason = backupReason(file, fragmentsHome, reservedFragmentPaths),
+                    reason =
+                    backupReason(
+                        adoption = adoption,
+                        fragmentsHome = input.fragmentsHome,
+                        reservedFragmentPaths =
+                        backups.mapNotNull(CompletedBackup.OutputFile::suggestedFragmentPath).toSet(),
+                    ),
                 )
-            }
+        }
+
+        return Result.Success(stateBackups + backups)
     }
+
+    private fun backUpInspectedContent(
+        adoption: RequestedOutputAction.Adopt,
+        backupPath: String,
+    ): Result<Unit, OutputBackupFailure> =
+        copyToBackup(adoption.path.value, backupPath)
+            .flatMap { fileDigestRepository.digestFile(backupPath) }
+            .fold(
+                onSuccess = { backupDigest ->
+                    if (backupDigest == adoption.observedDigest) {
+                        Result.Success(Unit)
+                    } else {
+                        Result.Error(OutputBackupFailure.ChangedSinceInspection)
+                    }
+                },
+                onError = { error -> Result.Error(OutputBackupFailure.CopyFailed(error)) },
+            )
+
+    private fun copyToBackup(
+        originalPath: String,
+        backupPath: String,
+    ): Result<Unit, LoadoutError> =
+        refuseSymbolicLinks(backupPath)
+            .flatMap { fileMutationRepository.createDirectories(backupPath.substringBeforeLast('/')) }
+            .flatMap { fileMutationRepository.copyFile(originalPath, backupPath) }
 
     // Copying through a symbolic link would write wherever it points, which may be outside the repository.
     private fun refuseSymbolicLinks(backupPath: String): Result<Unit, LoadoutError> =
         (parentDirectories(backupPath) + backupPath)
-            .firstOrNull(fileQueryRepository::isSymbolicLink)
-            ?.let { symbolicLinkPath ->
-                Result.Error(
-                    LoadoutError.FileSystemError(
-                        "$symbolicLinkPath is a symbolic link, and Loadout never writes through one"
-                    )
-                )
+            .mapResults { path ->
+                fileQueryRepository.entryAt(path).flatMap { entry ->
+                    if (entry == PathEntry.SymbolicLink) {
+                        Result.Error(
+                            LoadoutError.FileSystemError(
+                                "$path is a symbolic link, and Loadout never writes through one"
+                            )
+                        )
+                    } else {
+                        Result.Success(Unit)
+                    }
+                }
             }
-            ?: Result.Success(Unit)
+            .map { }
 
     private fun backupReason(
-        file: BackUpOutputFileInput,
+        adoption: RequestedOutputAction.Adopt,
         fragmentsHome: String,
         reservedFragmentPaths: Set<String>,
     ): OutputFileBackupReason =
-        when (file.origin) {
-            UserContentOrigin.HandWritten ->
+        when (adoption.reason) {
+            ConflictReason.HandWritten ->
                 OutputFileBackupReason.HandWrittenFile(
-                    suggestedFragmentPath = unoccupiedFragmentPath(
-                        fragmentsHome,
-                        file.originalPath,
-                        reservedFragmentPaths
-                    ),
+                    suggestedFragmentPath =
+                    unoccupiedFragmentPath(fragmentsHome, adoption.path.value, reservedFragmentPaths),
                 )
 
-            UserContentOrigin.EditedOutput -> OutputFileBackupReason.EditedOutput
+            ConflictReason.UnrecordedOutput -> OutputFileBackupReason.UnrecordedOutput
+            ConflictReason.EditedOutput -> OutputFileBackupReason.EditedOutput
         }
 
     private fun unoccupiedBackupDirectory(): String {
@@ -140,14 +179,15 @@ class BackUpOutputFilesUseCase(
     }
 }
 
-private val OutputFileBackup.suggestedFragmentPath: String?
+private val CompletedBackup.OutputFile.suggestedFragmentPath: String?
     get() =
         when (val reason = reason) {
             is OutputFileBackupReason.HandWrittenFile -> reason.suggestedFragmentPath
-            OutputFileBackupReason.EditedOutput -> null
+            OutputFileBackupReason.UnrecordedOutput,
+            OutputFileBackupReason.EditedOutput,
+            -> null
         }
 
-/** Yields [first], then `numbered(2)`, `numbered(3)`, and so on. */
 private fun numberedCandidates(
     first: String,
     numbered: (number: Int) -> String,

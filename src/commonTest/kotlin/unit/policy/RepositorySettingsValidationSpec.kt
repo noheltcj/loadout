@@ -339,7 +339,7 @@ class RepositorySettingsValidationSpec : BehaviorSpec({
             OutputFilesRejection(
                 "an output file escapes the repository",
                 listOf("../outside.md"),
-                "must be a repository-relative Markdown file",
+                "must be a repository-relative .md file",
             ),
             OutputFilesRejection("an output file is inside the git directory", listOf(".git/notes.md"), "inside .git/"),
             OutputFilesRejection(
@@ -371,6 +371,21 @@ class RepositorySettingsValidationSpec : BehaviorSpec({
                 "two output files differ only by case",
                 listOf("CLAUDE.md", "claude.md"),
                 "differ only by case",
+            ),
+            OutputFilesRejection(
+                "an output file is beneath an earlier output file",
+                listOf("notes.md", "notes.md/CLAUDE.md"),
+                "'notes.md/CLAUDE.md' and 'notes.md' cannot both be output files",
+            ),
+            OutputFilesRejection(
+                "an output file is a parent of an earlier output file",
+                listOf("notes.md/CLAUDE.md", "notes.md"),
+                "'notes.md' and 'notes.md/CLAUDE.md' cannot both be output files",
+            ),
+            OutputFilesRejection(
+                "an output file is beneath an earlier output file spelled in another case",
+                listOf("NOTES.md", "notes.md/CLAUDE.md"),
+                "'notes.md/CLAUDE.md' and 'NOTES.md' cannot both be output files",
             ),
             OutputFilesRejection("the output files list is empty", emptyList(), "List at least one output file"),
         ).forEach { rejection ->

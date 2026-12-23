@@ -1,49 +1,138 @@
 package e2e.support
 
-const val EXISTING_CHECKOUT_HOOK_CONTENT = "#!/bin/sh\nprintf '%s\\n' \"\$@\" > checkout-arguments.txt\nexit 0\n"
-const val LEGACY_CHECKOUT_HOOK_CONTENT =
-    "#!/bin/sh\n\"\$LOADOUT_BIN\" sync --auto >/dev/null\nprintf 'legacy hook ran\\n' > legacy-hook.txt\nexit 0\n"
+import cli.Constants
+import e2e.platform.setExecutable
+import io.kotest.matchers.shouldBe
 
-fun E2eScenario.givenCheckoutHookWithoutLoadoutCallout(hooksDirectory: String) {
-    val path = "$hooksDirectory/post-checkout"
-    writeWorkspaceFile(path, EXISTING_CHECKOUT_HOOK_CONTENT)
+const val GIT_CONFIG_FILE_PATH = ".git/config"
+const val GIT_CONFIG_LOCK_PATH = ".git/config.lock"
+const val POST_CHECKOUT_REGISTRATION_NAME = "loadout-post-checkout"
+const val POST_MERGE_REGISTRATION_NAME = "loadout-post-merge"
+const val POST_CHECKOUT_MANUAL_CALL =
+    "if [ -x $postCheckoutHookPath ]; then $postCheckoutHookPath \"\$@\" || :; fi"
+const val POST_MERGE_MANUAL_CALL = "if [ -x $postMergeHookPath ]; then $postMergeHookPath \"\$@\" || :; fi"
+
+const val CHECKOUT_ARGUMENTS_PATH = "checkout-arguments.txt"
+const val EXISTING_CHECKOUT_HOOK_CONTENT = "#!/bin/sh\nprintf '%s\\n' \"\$@\" > $CHECKOUT_ARGUMENTS_PATH\n"
+
+private const val GIT_NO_HOOKS_STATUS = 1
+
+fun E2eScenario.givenHookScriptExists(
+    path: String,
+    content: String = EXISTING_CHECKOUT_HOOK_CONTENT,
+) {
+    writeWorkspaceFile(path, content)
     setWorkspaceFileExecutable(path)
 }
 
-fun E2eScenario.givenLoadoutCalloutIsAbsent(
-    registeredHookPath: String,
-    managedScriptPath: String,
-) {
-    val retainedLines = requireWorkspaceFile(registeredHookPath).lines().filterNot { managedScriptPath in it }
-    writeWorkspaceFile(registeredHookPath, retainedLines.joinToString("\n"))
+fun E2eScenario.givenGitHooksPathIs(path: String) {
+    requireSetupGit("config", "core.hooksPath", path)
 }
 
-fun E2eScenario.givenLoadoutCalloutsAreInDispatcher(hooksDirectory: String) {
-    val checkoutReference = requireWorkspaceFile("$hooksDirectory/post-checkout")
-        .lineSequence().single { postCheckoutHookPath in it }
-    val mergeReference = requireWorkspaceFile("$hooksDirectory/post-merge")
-        .lineSequence().single { postMergeHookPath in it }
-    writeWorkspaceFile(
-        "$hooksDirectory/dispatcher",
-        "#!/bin/sh\ncase \"\$1\" in\n" +
-            "post-checkout)\nshift\n$checkoutReference\n;;\n" +
-            "post-merge)\nshift\n$mergeReference\n;;\nesac\n",
-    )
-    setWorkspaceFileExecutable("$hooksDirectory/dispatcher")
-    listOf("post-checkout", "post-merge").forEach { hookName ->
-        writeWorkspaceFile(
-            "$hooksDirectory/$hookName",
-            "#!/bin/sh\nexec \"\$(dirname \"\$0\")/dispatcher\" $hookName \"\$@\"\n",
-        )
+fun E2eScenario.givenLocalGitHookIsDefined(
+    registrationName: String,
+    command: String,
+    event: String,
+) {
+    requireSetupGit("config", "--local", "hook.$registrationName.command", command)
+    requireSetupGit("config", "--local", "hook.$registrationName.event", event)
+}
+
+fun E2eScenario.givenGitHookIsEnabledLocally(
+    registrationName: String,
+    enabled: Boolean,
+) {
+    requireSetupGit("config", "--local", "hook.$registrationName.enabled", enabled.toString())
+}
+
+fun E2eScenario.givenLocalGitHookWasRemoved(registrationName: String) {
+    requireSetupGit("config", "--local", "--remove-section", "hook.$registrationName")
+}
+
+/** Leaves the command alone, as an interrupted registration does. */
+fun E2eScenario.givenLocalGitHookHasNoEvent(registrationName: String) {
+    requireSetupGit("config", "--local", "--unset-all", "hook.$registrationName.event")
+}
+
+/** Git refuses to change the config while this file exists. */
+fun E2eScenario.givenGitConfigIsLocked() {
+    writeWorkspaceFile(GIT_CONFIG_LOCK_PATH, "")
+}
+
+fun E2eScenario.givenGitConfigIsUnlocked() {
+    deleteWorkspaceFile(GIT_CONFIG_LOCK_PATH)
+}
+
+fun E2eScenario.givenInitCouldNotRegisterGitHooks(vararg command: String) {
+    val result = runCommand(*command)
+    check(result.exitCode == 1 && "Could not register the post-checkout hook" in result.stderr) {
+        "Expected setup command '${command.joinToString(" ")}' to fail to register the hooks, " +
+            "but got exit ${result.exitCode}:\n${result.output}"
     }
 }
 
-fun E2eScenario.givenLegacyLoadoutCheckoutHookIsRegistered(hooksDirectory: String) {
-    writeWorkspaceFile(".githooks/post-checkout", LEGACY_CHECKOUT_HOOK_CONTENT)
-    setWorkspaceFileExecutable(".githooks/post-checkout")
-    writeWorkspaceFile(
-        "$hooksDirectory/post-checkout",
-        "#!/bin/sh\nif [ -x '.githooks/post-checkout' ]; then '.githooks/post-checkout' \"\$@\" || :; fi # Loadout hook\n",
+/** Commits the loadout, so that a checkout can only restore the output file through a sync. */
+fun E2eScenario.givenOutputFileIsMissingAfterCommit(path: String = claudeFilePath) {
+    commitAllFiles("initialize loadout")
+    deleteWorkspaceFile(path)
+}
+
+fun E2eScenario.givenLoadoutBinaryIsMissing(path: String) {
+    useLoadoutBinaryInHooks(path)
+}
+
+fun E2eScenario.givenLoadoutBinaryIsOnlyOnThePath() {
+    val directory = "path-with-loadout"
+    givenLoadoutBinaryIsInstalledInHome("$directory/loadout")
+    useLoadoutBinaryOnPathInHooks(homePath(directory))
+}
+
+/** The name differs from `loadout`, so that hooks cannot reach one installed on this machine. */
+fun E2eScenario.givenLoadoutBinaryIsOnlyInHomeLocalBin() {
+    val name = "loadout-under-test"
+    givenLoadoutBinaryIsInstalledInHome(".local/bin/$name")
+    useLoadoutBinaryInHooks(name)
+}
+
+private fun E2eScenario.givenLoadoutBinaryIsInstalledInHome(relativePath: String) {
+    setExecutable(
+        givenFileExistsOutsideWorkspace(
+            relativePath = relativePath,
+            content = "#!/bin/sh\nexec \"${loadoutHelperExecutablePath()}\" \"\$@\"\n",
+        )
     )
-    setWorkspaceFileExecutable("$hooksDirectory/post-checkout")
+}
+
+fun E2eScenario.freshClonePath(): String = homePath("fresh-clone")
+
+fun E2eScenario.givenRepositoryWasCloned() {
+    requireSetupGit("clone", workspaceRoot, freshClonePath())
+}
+
+fun E2eScenario.shouldListLocalGitHook(
+    event: String,
+    registrationName: String,
+    workingDirectory: String = workspaceRoot,
+) {
+    listGitHooks(event, workingDirectory).filter { hook -> registrationName in hook } shouldBe
+        listOf("local\t$registrationName")
+}
+
+fun E2eScenario.shouldListNoLoadoutGitHook(event: String) {
+    listGitHooks(event).filter { hook -> "loadout" in hook } shouldBe emptyList()
+}
+
+fun E2eScenario.shouldHaveNoHookLaunchers() {
+    pathExists(workspacePath(Constants.HOOKS_DIR)) shouldBe false
+}
+
+private fun E2eScenario.listGitHooks(
+    event: String,
+    workingDirectory: String = workspaceRoot,
+): List<String> {
+    val result = runGit("hook", "list", "--show-scope", event, workingDirectory = workingDirectory)
+    check(result.exitCode in setOf(0, GIT_NO_HOOKS_STATUS)) {
+        "Expected git to list the $event hooks, but got exit ${result.exitCode}:\n${result.output}"
+    }
+    return result.stdout.lines().filter(String::isNotBlank)
 }

@@ -140,7 +140,7 @@ class UserSettingsValidationSpec : BehaviorSpec({
             val validation = validateUserSettings(settings, loadoutFileLocations)
 
             Then("it explains the required path shape") {
-                validation.rejection().validationMessage.shouldContain("must be a repository-relative Markdown file")
+                validation.rejection().validationMessage.shouldContain("must be a repository-relative .md file")
             }
         }
 

@@ -1,18 +1,23 @@
 package data.repository
 
+import data.filesystem.FileLock
+import data.filesystem.readUtf8File
 import domain.entity.GitExcludeFileUpdate
 import domain.entity.GitExcludeSections
 import domain.entity.GitRepositoryLayout
 import domain.entity.GitWorktree
+import domain.entity.PathEntry
 import domain.entity.RepositoryExcludeSection
 import domain.entity.RepositoryMode
+import domain.entity.WorktreeExcludeSection
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
 import domain.repository.GitExcludeRepository
 
-private const val EXCLUDE_FILE = "info/exclude"
+private const val INFO_DIRECTORY = "info"
+private const val LOCK_FILE_NAME = "loadout.lock"
 private const val SECTION_START_PREFIX = "# >>> loadout ("
 private const val SECTION_START_SUFFIX = ") - managed by Loadout, do not edit"
 private const val SECTION_END_PREFIX = "# <<< loadout ("
@@ -21,64 +26,104 @@ private const val WORKTREE_LABEL_PREFIX = "worktree: "
 private const val MAIN_WORKTREE_KEY = "main"
 private const val LINKED_WORKTREE_KEY_PREFIX = "worktrees/"
 
+private data class ExcludeFileRevision(
+    /** The exclude file itself, or the file its symbolic link leads to. */
+    val targetPath: String,
+    val currentContent: String,
+    val updatedContent: String,
+)
+
 /**
- * Lines outside Loadout's sections belong to the user and are kept as written. Sections that cannot be parsed
- * unambiguously are reported instead of rewritten, so a hand edit never costs the user a line.
+ * Everything outside Loadout's sections belongs to the user and is kept byte for byte. Lines inside a section are
+ * Loadout's and may be replaced. A file whose section markers cannot be parsed unambiguously is reported instead of
+ * rewritten.
  */
 class FileBasedGitExcludeRepository(
     private val fileQueryRepository: FileQueryRepository,
     private val fileMutationRepository: FileMutationRepository,
+    private val fileLock: FileLock,
 ) : GitExcludeRepository {
-    override fun loadSections(layout: GitRepositoryLayout.Worktree): Result<GitExcludeSections, LoadoutError> =
-        readExcludeFile(layout.excludeFilePath)
-            .flatMap { content -> parseExcludeBlocks(layout.excludeFilePath, content) }
-            .map { blocks -> blocks.toSections() }
-
-    override fun saveSections(
+    override fun updateSections(
         layout: GitRepositoryLayout.Worktree,
-        sections: GitExcludeSections,
+        transform: (GitExcludeSections) -> GitExcludeSections,
     ): Result<GitExcludeFileUpdate, LoadoutError> {
         val excludeFilePath = layout.excludeFilePath
 
-        return readExcludeFile(excludeFilePath).flatMap { currentContent ->
-            parseExcludeBlocks(excludeFilePath, currentContent)
-                .map { blocks -> blocks.withSections(sections).render() }
-                .flatMap { updatedContent ->
-                    if (updatedContent == currentContent) {
-                        Result.Success(GitExcludeFileUpdate.Unchanged(excludeFilePath))
-                    } else {
-                        writeExcludeFile(excludeFilePath, updatedContent)
-                            .map { GitExcludeFileUpdate.Updated(excludeFilePath) }
+        return reviseExcludeFile(excludeFilePath, transform).flatMap { revision ->
+            if (revision.updatedContent == revision.currentContent) {
+                Result.Success(GitExcludeFileUpdate.Unchanged(excludeFilePath))
+            } else {
+                whileHoldingLock(layout) {
+                    reviseExcludeFile(excludeFilePath, transform).flatMap { lockedRevision ->
+                        save(excludeFilePath, lockedRevision)
                     }
                 }
+            }
         }
     }
 
-    private fun readExcludeFile(path: String): Result<String, LoadoutError> =
-        if (fileQueryRepository.fileExists(path)) {
-            fileQueryRepository.readFile(path)
-        } else {
-            Result.Success("")
+    private fun reviseExcludeFile(
+        excludeFilePath: String,
+        transform: (GitExcludeSections) -> GitExcludeSections,
+    ): Result<ExcludeFileRevision, LoadoutError> =
+        resolveTarget(excludeFilePath).flatMap { targetPath ->
+            readExcludeFile(targetPath).flatMap { content ->
+                parseExcludeBlocks(excludeFilePath, content).map { blocks ->
+                    ExcludeFileRevision(
+                        targetPath = targetPath,
+                        currentContent = content,
+                        updatedContent = blocks.withSections(transform(blocks.toSections())).render(),
+                    )
+                }
+            }
         }
 
-    // Repositories created without git's templates have no info directory yet.
-    private fun writeExcludeFile(
-        path: String,
-        content: String,
-    ): Result<Unit, LoadoutError> =
-        fileMutationRepository
-            .createDirectory(path.substringBeforeLast('/'))
-            .flatMap { fileMutationRepository.writeFile(path, content) }
-}
+    /** Replacing the file at a symbolic link would replace the link, so the update goes to the file it leads to. */
+    private fun resolveTarget(excludeFilePath: String): Result<String, LoadoutError> =
+        fileQueryRepository.entryAt(excludeFilePath).flatMap { entry ->
+            if (entry == PathEntry.SymbolicLink) {
+                fileQueryRepository.canonicalPath(excludeFilePath).mapError {
+                    LoadoutError.UnresolvableSymbolicLink(excludeFilePath)
+                }
+            } else {
+                Result.Success(excludeFilePath)
+            }
+        }
 
-// Git reads the exclude file from the common directory, which every worktree shares.
-private val GitRepositoryLayout.Worktree.excludeFilePath: String
-    get() = "$commonDirectory/$EXCLUDE_FILE"
+    private fun readExcludeFile(path: String): Result<String, LoadoutError> =
+        fileQueryRepository.entryAt(path).flatMap { entry ->
+            if (entry == PathEntry.Absent) Result.Success("") else fileQueryRepository.readUtf8File(path)
+        }
+
+    // Repositories created without Git's templates have no info directory yet.
+    private fun <T> whileHoldingLock(
+        layout: GitRepositoryLayout.Worktree,
+        block: () -> Result<T, LoadoutError>,
+    ): Result<T, LoadoutError> {
+        val infoDirectory = "${layout.commonDirectory}/$INFO_DIRECTORY"
+
+        return fileMutationRepository
+            .createDirectory(infoDirectory)
+            .flatMap { fileLock.whileHolding("$infoDirectory/$LOCK_FILE_NAME", block) }
+    }
+
+    private fun save(
+        excludeFilePath: String,
+        revision: ExcludeFileRevision,
+    ): Result<GitExcludeFileUpdate, LoadoutError> =
+        if (revision.updatedContent == revision.currentContent) {
+            Result.Success(GitExcludeFileUpdate.Unchanged(excludeFilePath))
+        } else {
+            fileMutationRepository
+                .replaceFile(revision.targetPath, revision.updatedContent)
+                .map { GitExcludeFileUpdate.Updated(excludeFilePath) }
+        }
+}
 
 private sealed interface ExcludeBlock
 
-private data class UserLines(
-    val lines: List<String>,
+private data class UserText(
+    val text: String,
 ) : ExcludeBlock
 
 private sealed interface SectionSlot {
@@ -176,7 +221,7 @@ private fun String.sectionEndLabel(): String? =
 private sealed interface ParseState {
     data class BetweenSections(
         val blocks: List<ExcludeBlock>,
-        val userLines: List<String>,
+        val userText: String,
     ) : ParseState
 
     data class InsideSection(
@@ -190,26 +235,25 @@ private sealed interface ParseState {
     ) : ParseState
 }
 
-private val nothingParsed: ParseState = ParseState.BetweenSections(blocks = emptyList(), userLines = emptyList())
+private val nothingParsed: ParseState = ParseState.BetweenSections(blocks = emptyList(), userText = "")
 
 private fun parseExcludeBlocks(
     path: String,
     content: String,
 ): Result<List<ExcludeBlock>, LoadoutError> =
     content
-        .excludeLines()
+        .linesWithEndings()
         .fold(nothingParsed, ParseState::next)
         .finish()
         .flatMap { blocks ->
             blocks.duplicatedSectionProblem()?.let { problem -> Result.Error(problem) } ?: Result.Success(blocks)
         }
-        .mapError { problem ->
-            LoadoutError.ConfigurationError(
-                "Loadout's sections in $path are malformed: $problem. Remove them and run the command again."
-            )
-        }
+        .mapError { problem -> LoadoutError.MalformedGitExcludeSections(path, problem) }
 
-private fun String.excludeLines(): List<String> = if (isEmpty()) emptyList() else removeSuffix("\n").lines()
+private fun String.linesWithEndings(): List<String> {
+    val lines = split('\n')
+    return (lines.dropLast(1).map { line -> "$line\n" } + lines.last()).filter(String::isNotEmpty)
+}
 
 private fun ParseState.next(line: String): ParseState =
     when (this) {
@@ -224,20 +268,20 @@ private fun ParseState.BetweenSections.nextOutsideSection(line: String): ParseSt
     return when {
         startLabel != null ->
             managedSectionForLabel(startLabel)
-                ?.let { section -> ParseState.InsideSection(blocks.withUserLines(userLines), section, emptyList()) }
+                ?.let { section -> ParseState.InsideSection(blocks.withUserText(userText), section, emptyList()) }
                 ?: ParseState.Malformed("section '$startLabel' is not one Loadout writes")
 
         line.sectionEndLabel() != null ->
             ParseState.Malformed("'${line.trimEnd()}' closes a section that was never opened")
 
-        else -> copy(userLines = userLines + line)
+        else -> copy(userText = userText + line)
     }
 }
 
 private fun ParseState.InsideSection.nextInsideSection(line: String): ParseState =
     when {
         line.sectionEndLabel() == section.label ->
-            ParseState.BetweenSections(blocks + section.withPatterns(patterns), userLines = emptyList())
+            ParseState.BetweenSections(blocks + section.withPatterns(patterns), userText = "")
 
         line.sectionStartLabel() != null || line.sectionEndLabel() != null ->
             ParseState.Malformed("section '${section.label}' is not closed")
@@ -249,13 +293,13 @@ private fun ParseState.InsideSection.nextInsideSection(line: String): ParseState
 
 private fun ParseState.finish(): Result<List<ExcludeBlock>, String> =
     when (this) {
-        is ParseState.BetweenSections -> Result.Success(blocks.withUserLines(userLines))
+        is ParseState.BetweenSections -> Result.Success(blocks.withUserText(userText))
         is ParseState.InsideSection -> Result.Error("section '${section.label}' is not closed")
         is ParseState.Malformed -> Result.Error(problem)
     }
 
-private fun List<ExcludeBlock>.withUserLines(userLines: List<String>): List<ExcludeBlock> =
-    if (userLines.isEmpty()) this else this + UserLines(userLines)
+private fun List<ExcludeBlock>.withUserText(text: String): List<ExcludeBlock> =
+    if (text.isEmpty()) this else this + UserText(text)
 
 private fun List<ExcludeBlock>.duplicatedSectionProblem(): String? =
     filterIsInstance<ManagedSection>()
@@ -277,9 +321,16 @@ private fun List<ExcludeBlock>.toSections(): GitExcludeSections {
         worktreeSections =
         managedSections
             .filterIsInstance<WorktreeSection>()
-            .associate { section -> section.worktree to section.patterns },
+            .associate { section -> section.worktree to section.patterns.toWorktreeExcludeSection() },
     )
 }
+
+private fun List<String>.toWorktreeExcludeSection(): WorktreeExcludeSection {
+    val (directoryPatterns, filePatterns) = partition { pattern -> pattern.endsWith('/') }
+    return WorktreeExcludeSection(filePatterns, directoryPatterns)
+}
+
+private fun WorktreeExcludeSection.toPatterns(): List<String> = outputFilePatterns + fragmentsDirectoryPatterns
 
 private fun List<ExcludeBlock>.withSections(sections: GitExcludeSections): List<ExcludeBlock> {
     val wantedSections = sections.toManagedSections()
@@ -287,7 +338,7 @@ private fun List<ExcludeBlock>.withSections(sections: GitExcludeSections): List<
     val keptBlocks =
         mapNotNull { block ->
             when (block) {
-                is UserLines -> block
+                is UserText -> block
                 is ManagedSection -> wantedSectionsBySlot[block.slot]
             }
         }
@@ -298,7 +349,7 @@ private fun List<ExcludeBlock>.withSections(sections: GitExcludeSections): List<
 
 private fun GitExcludeSections.toManagedSections(): List<ManagedSection> {
     val worktreeExcludeSections =
-        worktreeSections.map { (worktree, patterns) -> WorktreeSection(worktree, patterns) }
+        worktreeSections.map { (worktree, section) -> WorktreeSection(worktree, section.toPatterns()) }
 
     return when (repositorySection) {
         RepositoryExcludeSection.Absent -> worktreeExcludeSections
@@ -307,13 +358,17 @@ private fun GitExcludeSections.toManagedSections(): List<ManagedSection> {
     }
 }
 
-/** Separates blocks with one blank line, so repeated rewrites never accumulate blank lines. */
+/** Adds no blank lines, because nothing could tell them from the user's own when a section is dropped. */
 private fun List<ExcludeBlock>.render(): String =
-    mapNotNull { block -> block.renderedLines().ifEmpty { null } }
-        .joinToString(separator = "\n\n", postfix = "\n") { lines -> lines.joinToString("\n") }
-
-private fun ExcludeBlock.renderedLines(): List<String> =
-    when (this) {
-        is UserLines -> lines.dropWhile(String::isBlank).dropLastWhile(String::isBlank)
-        is ManagedSection -> listOf(sectionStartMarker(label)) + patterns + sectionEndMarker(label)
+    fold("") { content, block ->
+        when (block) {
+            is UserText -> content + block.text
+            is ManagedSection -> content.withCompleteLastLine() + block.render()
+        }
     }
+
+private fun String.withCompleteLastLine(): String = if (isEmpty() || endsWith('\n')) this else "$this\n"
+
+private fun ManagedSection.render(): String =
+    (listOf(sectionStartMarker(label)) + patterns + sectionEndMarker(label))
+        .joinToString(separator = "") { line -> "$line\n" }

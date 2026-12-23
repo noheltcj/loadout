@@ -9,17 +9,30 @@ import e2e.support.action
 import e2e.support.andThen
 import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
+import e2e.support.givenCurrentLoadoutIsSet
 import e2e.support.givenGitRepositoryExists
+import e2e.support.givenLoadoutFileHoldsName
+import e2e.support.givenRepositorySettingsAreUnreadable
 import e2e.support.repositorySettingsPath
 import e2e.support.requireRepositorySettings
 import e2e.support.shouldContainInOutput
+import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
 import e2e.support.shouldHaveExitCode
+import e2e.support.shouldHaveNoUnexpectedStderr
 import e2e.support.shouldHaveRepositoryDefaultLoadoutName
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldStartWith
+
+private data class InvalidSettingCase(
+    val settings: RepositorySettings,
+    val description: String,
+    val correction: List<String>,
+)
 
 class ConfigE2eSpec : E2eBehaviorSuite({
     context("loadout config spec") {
@@ -75,6 +88,57 @@ class ConfigE2eSpec : E2eBehaviorSuite({
                     then("it leaves local state unchanged") {
                         execution.scenario.shouldHaveActiveLoadoutName("default")
                     }
+                }
+            }
+
+            given("the file of another loadout holds a different name") {
+                val anotherLoadoutFileHoldsDifferentName: ScenarioSeed =
+                    initializedSharedGitRepository.andThen {
+                        seedLoadout("alpha")
+                        givenLoadoutFileHoldsName("alpha", "other")
+                    }
+
+                action("loadout config is run with --default-loadout alpha") {
+                    val execution by memoizedAction(
+                        "config",
+                        "--default-loadout",
+                        "alpha",
+                        seed = anotherLoadoutFileHoldsDifferentName,
+                    )
+
+                    then("it reports the loadout file whose name does not match") {
+                        execution.result.stderr shouldStartWith
+                            "Invalid loadout .loadouts/alpha.json: its name must match the file name exactly\n"
+                    }
+
+                    then("it keeps the repository default loadout") {
+                        execution.scenario.shouldHaveRepositoryDefaultLoadoutName("default")
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
+                }
+            }
+
+            action("loadout config is run with --default-loadout Default") {
+                val execution by memoizedAction(
+                    "config",
+                    "--default-loadout",
+                    "Default",
+                    seed = initializedSharedGitRepository,
+                )
+
+                then("it reports that no loadout has that exact name") {
+                    execution.result.shouldContainInStderr("Loadout 'Default' not found")
+                }
+
+                then("it keeps the repository default loadout") {
+                    execution.scenario.shouldHaveRepositoryDefaultLoadoutName("default")
+                }
+
+                then("it exits with result 1") {
+                    execution.result.shouldHaveExitCode(1)
                 }
             }
 
@@ -190,8 +254,8 @@ class ConfigE2eSpec : E2eBehaviorSuite({
                     seed = malformedSettings,
                 )
 
-                then("it warns that safe defaults were used") {
-                    execution.result.shouldContainInOutput("safe defaults are in use")
+                then("it warns that it replaced the malformed file") {
+                    execution.result.shouldContainInOutput("Could not read .loadout.json, so Loadout replaced it.")
                 }
 
                 then("it exits with result 0") {
@@ -218,20 +282,120 @@ class ConfigE2eSpec : E2eBehaviorSuite({
             action("loadout config is run without updates") {
                 val execution by memoizedAction("config", seed = invalidSettings)
 
-                then("it reports every repaired field") {
-                    execution.result.shouldContainInOutput(
-                        "Invalid fragments home '../outside' was replaced",
-                        "Invalid trusted fragment host '169.254.169.254' was removed",
-                        "Invalid fragment copy limit 0 was replaced",
-                    )
+                then("it warns that it ignored each invalid value") {
+                    execution.result.stderr shouldBe
+                        "Warning: Invalid fragments home '../outside' was ignored.\n" +
+                        "Warning: Invalid trusted fragment host '169.254.169.254' was ignored.\n" +
+                        "Warning: Invalid fragment copy limit 0 was ignored.\n"
                 }
 
-                then("it displays safe settings") {
+                then("it displays the valid settings and reports the others as unknown") {
                     execution.result.shouldContainInStdout(
-                        "Fragments home: fragments",
-                        "Trusted fragment source hosts: example.com",
-                        "Maximum fragment copy size: 200000 bytes",
+                        "Fragments home: unknown\n",
+                        "Trusted fragment source hosts: example.com\n",
+                        "Maximum fragment copy size: unknown\n",
                     )
+                }
+            }
+
+            action("loadout config is run with --fragments-home guidance") {
+                val execution by memoizedAction("config", "--fragments-home", "guidance", seed = invalidSettings)
+
+                then("it warns that it replaced or removed the other invalid values") {
+                    execution.result.stderr shouldBe
+                        "Warning: Invalid trusted fragment host '169.254.169.254' was removed.\n" +
+                        "Warning: Invalid fragment copy limit 0 was replaced with 200000 bytes.\n"
+                }
+            }
+
+            action("loadout config is run with --unset-default-loadout") {
+                val execution by memoizedAction("config", "--unset-default-loadout", seed = invalidSettings)
+
+                then("it warns that it replaced or removed each invalid value") {
+                    execution.result.stderr shouldBe
+                        "Warning: Invalid fragments home '../outside' was replaced with 'fragments'.\n" +
+                        "Warning: Invalid trusted fragment host '169.254.169.254' was removed.\n" +
+                        "Warning: Invalid fragment copy limit 0 was replaced with 200000 bytes.\n"
+                }
+
+                then("it displays the saved settings") {
+                    execution.result.shouldContainInStdout(
+                        "Fragments home: fragments\n",
+                        "Trusted fragment source hosts: example.com\n",
+                        "Maximum fragment copy size: 200000 bytes\n",
+                    )
+                }
+            }
+        }
+
+        given("a current loadout is set and the repository settings are unreadable") {
+            val settingsAreUnreadable: ScenarioSeed = {
+                givenCurrentLoadoutIsSet()
+                givenRepositorySettingsAreUnreadable()
+            }
+
+            action("loadout config is run without updates") {
+                val execution by memoizedAction("config", seed = settingsAreUnreadable)
+
+                then("it warns about the unreadable settings only once") {
+                    execution.result.stderr.split("Warning: Could not read .loadout.json") shouldHaveSize 2
+                }
+            }
+
+            listOf(
+                listOf("config", "--user"),
+                listOf("config", "--user", "--output-files", "CLAUDE.md"),
+                listOf("config", "--maximum-fragment-bytes", "many"),
+            ).forEach { command ->
+                action("loadout ${command.joinToString(" ")} is run") {
+                    val execution by memoizedAction(*command.toTypedArray(), seed = settingsAreUnreadable)
+
+                    then("it warns that .loadout.json could not be read") {
+                        execution.result.shouldContainInStderr(
+                            "Warning: Could not read .loadout.json, so Loadout ignored it. "
+                        )
+                    }
+                }
+            }
+        }
+
+        listOf(
+            InvalidSettingCase(
+                settings = RepositorySettings(fragmentsHome = "guides/"),
+                description = "an invalid fragments home",
+                correction = listOf("--fragments-home", "guides"),
+            ),
+            InvalidSettingCase(
+                settings = RepositorySettings(maximumFragmentCopyBytes = 0),
+                description = "an invalid fragment copy limit",
+                correction = listOf("--maximum-fragment-bytes", "1024"),
+            ),
+            InvalidSettingCase(
+                settings = RepositorySettings(outputFiles = listOf("NOTES.txt")),
+                description = "an invalid output file",
+                correction = listOf("--output-files", "NOTES.md"),
+            ),
+            InvalidSettingCase(
+                settings = RepositorySettings(outputFiles = emptyList()),
+                description = "an empty output file list",
+                correction = listOf("--unset-output-files"),
+            ),
+        ).forEach { invalidSetting ->
+            given("the repository settings contain only ${invalidSetting.description}") {
+                val settingIsInvalid: ScenarioSeed = {
+                    writeRepositorySettings(invalidSetting.settings)
+                }
+
+                action("loadout config is run with ${invalidSetting.correction.joinToString(" ")}") {
+                    val execution by memoizedAction(
+                        "config",
+                        *invalidSetting.correction.toTypedArray(),
+                        seed = settingIsInvalid,
+                    )
+
+                    then("it prints no warning about the value that the command replaced") {
+                        execution.result.shouldHaveNoUnexpectedStderr()
+                    }
                 }
             }
         }

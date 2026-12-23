@@ -4,6 +4,7 @@ package unit.repository
 
 import data.filesystem.CanonicalPathResolver
 import data.repository.FileSystemFragmentDestinationRepository
+import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.policy.AuthorizedRepositoryFilePath
@@ -51,7 +52,14 @@ private data class RepositoryFileSystem(
 
     override fun fileExists(path: String): Boolean = path in existingPaths
 
-    override fun isSymbolicLink(path: String): Boolean = path in symbolicLinks
+    override fun entryAt(path: String): Result<PathEntry, LoadoutError> =
+        Result.Success(
+            when (path) {
+                in symbolicLinks -> PathEntry.SymbolicLink
+                in existingPaths -> PathEntry.Directory
+                else -> PathEntry.Absent
+            }
+        )
 
     override fun canonicalPath(path: String): Result<String, LoadoutError> =
         canonicalPaths[path] ?: Result.Error(LoadoutError.FileSystemError("No canonical path for $path"))

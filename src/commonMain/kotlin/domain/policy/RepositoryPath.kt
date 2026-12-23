@@ -107,8 +107,9 @@ fun validateOutputFilePath(
             LoadoutError.ValidationError(
                 field = field,
                 validationMessage =
-                "'$path' must be a repository-relative Markdown file, such as CLAUDE.md or " +
-                    ".github/copilot-instructions.md",
+                "'$path' must be a repository-relative .md file, such as CLAUDE.md or " +
+                    ".github/copilot-instructions.md, without './', '../' or '//'. Names use only letters, digits, " +
+                    "'.', '_' and '-', and file names start with a letter or digit",
             )
         )
     }

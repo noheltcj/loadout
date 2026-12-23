@@ -2,22 +2,32 @@
 
 package e2e.spec
 
-import domain.entity.LocalLoadoutState
+import cli.Constants
 import e2e.support.E2eBehaviorSuite
+import e2e.support.ScenarioSeed
 import e2e.support.action
+import e2e.support.defaultOutputFilePaths
 import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
 import e2e.support.givenCurrentLoadoutIsSet
+import e2e.support.givenDirectoryIsReadOnly
+import e2e.support.givenLoadoutWasRemoved
+import e2e.support.givenTwoLoadoutsExistAndAlphaIsCurrent
 import e2e.support.givenValidLoadout
+import e2e.support.readManagedPaths
 import e2e.support.secondFragmentContent
 import e2e.support.secondFragmentPath
 import e2e.support.shouldContainInOutput
+import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
 import e2e.support.shouldHaveExitCode
 import e2e.support.shouldHaveGeneratedBody
+import e2e.support.shouldHaveNoBackups
+import e2e.support.shouldHaveNoUnexpectedStderr
 import e2e.support.shouldHaveRepositoryDefaultLoadoutName
 import e2e.support.shouldNotHaveStaleWarning
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -59,6 +69,55 @@ class RemoveE2eSpec : E2eBehaviorSuite({
 
                 then("it outputs that the specified loadout was not found") {
                     execution.result.shouldContainInOutput("Loadout 'missing' not found")
+                }
+
+                then("it exits with result 1") {
+                    execution.result.shouldHaveExitCode(1)
+                }
+            }
+        }
+
+        given("alpha is the current loadout") {
+            val alphaIsCurrent: ScenarioSeed = {
+                givenTwoLoadoutsExistAndAlphaIsCurrent()
+            }
+
+            action("loadout remove is run with Alpha") {
+                val execution by memoizedAction("remove", "Alpha", seed = alphaIsCurrent)
+
+                then("it reports that no loadout has that exact name") {
+                    execution.result.shouldContainInStderr("Loadout 'Alpha' not found")
+                }
+
+                then("it keeps the alpha definition") {
+                    execution.scenario.readLoadout("alpha").shouldNotBeNull()
+                }
+
+                then("it exits with result 1") {
+                    execution.result.shouldHaveExitCode(1)
+                }
+            }
+        }
+
+        given("alpha is the current loadout and .loadouts is read-only") {
+            val alphaCannotBeDeleted: ScenarioSeed = {
+                givenTwoLoadoutsExistAndAlphaIsCurrent()
+                givenDirectoryIsReadOnly(Constants.LOADOUTS_DIR)
+            }
+
+            action("loadout remove is run with alpha") {
+                val execution by memoizedAction("remove", "alpha", seed = alphaCannotBeDeleted)
+
+                then("it keeps alpha as the current loadout") {
+                    execution.scenario.shouldHaveActiveLoadoutName("alpha")
+                }
+
+                then("it keeps the records of the generated files") {
+                    execution.scenario.readManagedPaths().shouldContainExactly(defaultOutputFilePaths)
+                }
+
+                then("it reports that it could not delete the definition") {
+                    execution.result.stderr shouldBe "Failed to delete file: .loadouts/alpha.json\n"
                 }
 
                 then("it exits with result 1") {
@@ -142,7 +201,11 @@ class RemoveE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it clears the current loadout") {
-                    execution.scenario.readLocalLoadoutState() shouldBe LocalLoadoutState.Inactive
+                    execution.scenario.shouldHaveActiveLoadoutName(null)
+                }
+
+                then("it keeps the records of the generated files") {
+                    execution.scenario.readManagedPaths().shouldContainExactly(defaultOutputFilePaths)
                 }
 
                 then("it leaves repository settings untouched") {
@@ -165,6 +228,29 @@ class RemoveE2eSpec : E2eBehaviorSuite({
 
                 then("follow-up read-only commands do not emit a stale-warning") {
                     execution.scenario.runCommand("list").shouldNotHaveStaleWarning()
+                }
+            }
+        }
+
+        given("the current loadout was removed") {
+            val currentLoadoutWasRemoved: ScenarioSeed = {
+                givenTwoLoadoutsExistAndAlphaIsCurrent()
+                givenLoadoutWasRemoved("alpha")
+            }
+
+            action("loadout use is run with beta") {
+                val execution by memoizedAction("use", "beta", seed = currentLoadoutWasRemoved)
+
+                then("it replaces the generated files") {
+                    execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                }
+
+                then("it creates no backup") {
+                    execution.scenario.shouldHaveNoBackups()
+                }
+
+                then("it prints nothing to stderr") {
+                    execution.result.shouldHaveNoUnexpectedStderr()
                 }
             }
         }

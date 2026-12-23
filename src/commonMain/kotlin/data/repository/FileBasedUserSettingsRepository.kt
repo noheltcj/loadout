@@ -1,5 +1,7 @@
 package data.repository
 
+import data.filesystem.isCertainlyAbsent
+import data.filesystem.rejectUnresolvableLink
 import data.serialization.JsonSerializer
 import domain.entity.UserConfigDirectory
 import domain.entity.UserSettings
@@ -40,8 +42,9 @@ class FileBasedUserSettingsRepository(
                 LoadoutError.ConfigurationError("Failed to serialize user settings: ${it.message}", it)
             }
             .flatMap { json ->
-                fileMutationRepository
-                    .createDirectories(path.substringBeforeLast('/'))
+                fileQueryRepository
+                    .rejectUnresolvableLink(path)
+                    .flatMap { fileMutationRepository.createDirectories(path.substringBeforeLast('/')) }
                     .flatMap { fileMutationRepository.writeFile(path, json) }
                     .mapError { error ->
                         LoadoutError.ConfigurationError(
@@ -53,7 +56,7 @@ class FileBasedUserSettingsRepository(
     }
 
     private fun loadUserSettings(location: UserSettingsLocation): UserSettingsFile.Located =
-        if (!fileQueryRepository.fileExists(location.path)) {
+        if (fileQueryRepository.isCertainlyAbsent(location.path)) {
             UserSettingsFile.Absent(location)
         } else {
             fileQueryRepository

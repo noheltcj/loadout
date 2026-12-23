@@ -187,13 +187,14 @@ class RepositoryPathSpec : BehaviorSpec({
             When("the path is validated as an output file") {
                 val validation = validateOutputFilePath(unsafePath, field)
 
-                thenPathIsRejected(validation, field, "must be a repository-relative Markdown file")
+                thenPathIsRejected(validation, field, "must be a repository-relative .md file")
             }
         }
     }
 
     mapOf(
         "an output file without a Markdown extension" to ".cursor/rules/loadout.mdc",
+        "an output file with another Markdown extension" to "notes.markdown",
         "an output file whose name starts with a dot" to "docs/.hidden.md",
     ).forEach { (description, outputFile) ->
         Given(description) {
@@ -202,8 +203,33 @@ class RepositoryPathSpec : BehaviorSpec({
             When("the path is validated as an output file") {
                 val validation = validateOutputFilePath(outputFile, field)
 
-                thenPathIsRejected(validation, field, "must be a repository-relative Markdown file")
+                thenPathIsRejected(validation, field, "must be a repository-relative .md file")
             }
+        }
+    }
+
+    Given("output files with a current-directory, a parent-directory or an empty segment") {
+        val outputFiles = listOf("./CLAUDE.md", "docs/../CLAUDE.md", "docs//guide.md")
+        val field = "output-files"
+
+        When("the paths are validated as output files") {
+            val validations = outputFiles.map { outputFile -> validateOutputFilePath(outputFile, field) }
+
+            Then("it rejects each and names the segments that are not allowed") {
+                validations.forEach { validation ->
+                    validation.rejection().validationMessage shouldContain "without './', '../' or '//'"
+                }
+            }
+        }
+    }
+
+    Given("an output file whose directory name contains a space") {
+        val field = "output-files"
+
+        When("the path is validated as an output file") {
+            val validation = validateOutputFilePath("my docs/guide.md", field)
+
+            thenPathIsRejected(validation, field, "Names use only letters, digits, '.', '_' and '-'")
         }
     }
 

@@ -1,132 +1,70 @@
 package domain.usecase
 
-import domain.entity.ReplacedFile
-import domain.entity.error.LoadoutError
-import domain.entity.packaging.Result
+import domain.entity.OutputPathOccupant
+import domain.entity.PathEntry
 import domain.policy.GENERATED_OUTPUT_HEADER_PREFIX_BYTES
+import domain.policy.GIT_ENTRY
+import domain.policy.OutputFilePath
 import domain.policy.hasGeneratedOutputHeader
 import domain.policy.parentDirectories
 import domain.repository.FileDigestRepository
 import domain.repository.FileQueryRepository
 
-private const val WORKTREE_ROOT = "."
-
-sealed interface OutputPathOccupant {
-    val path: String
-
-    /** Also covers a symbolic link to nothing. */
-    data class Vacant(
-        override val path: String,
-    ) : OutputPathOccupant
-
-    data class UnmodifiedOutput(
-        override val path: String,
-    ) : OutputPathOccupant
-
-    data class SymbolicLinkToUnmodifiedOutput(
-        override val path: String,
-    ) : OutputPathOccupant
-
-    data class UserContent(
-        override val path: String,
-        val original: ReplacedFile,
-        val origin: UserContentOrigin,
-    ) : OutputPathOccupant
-
-    data class NotAFile(
-        override val path: String,
-    ) : OutputPathOccupant
-
-    data class InsideSymbolicLink(
-        override val path: String,
-        val symbolicLinkPath: String,
-    ) : OutputPathOccupant
-}
-
-enum class UserContentOrigin {
-    HandWritten,
-
-    EditedOutput,
-}
-
-/**
- * Content is Loadout's unmodified output when it opens with Loadout's header and, if Loadout has a record of writing
- * the path, its bytes still match that record. A symbolic link is judged by the content it points to.
- */
 class InspectOutputPathUseCase(
     private val fileQueryRepository: FileQueryRepository,
     private val fileDigestRepository: FileDigestRepository,
 ) {
-    operator fun invoke(
-        path: String,
-        recordedDigest: String?,
-    ): Result<OutputPathOccupant, LoadoutError> {
-        val symbolicLinkPath = parentDirectories(path).firstOrNull(fileQueryRepository::isSymbolicLink)
+    operator fun invoke(path: OutputFilePath): OutputPathOccupant =
+        parentDirectories(path.value).firstNotNullOfOrNull(::findObstruction) ?: inspectEntry(path.value)
 
-        return when {
-            symbolicLinkPath != null ->
-                Result.Success(OutputPathOccupant.InsideSymbolicLink(path, symbolicLinkPath))
-
-            !fileQueryRepository.fileExists(path) ->
-                Result.Success(OutputPathOccupant.Vacant(path))
-
-            !fileQueryRepository.isRegularFile(path) ->
-                Result.Success(OutputPathOccupant.NotAFile(path))
-
-            fileQueryRepository.isSymbolicLink(path) ->
-                symbolicLinkTarget(path).flatMap { target ->
-                    inspectContent(
-                        path = path,
-                        recordedDigest = recordedDigest,
-                        original = ReplacedFile.SymbolicLink(target),
-                        unmodifiedOutput = OutputPathOccupant.SymbolicLinkToUnmodifiedOutput(path),
-                    )
+    private fun findObstruction(parentDirectory: String): OutputPathOccupant? =
+        fileQueryRepository.entryAt(parentDirectory).fold(
+            onSuccess = { entry ->
+                when (entry) {
+                    PathEntry.Absent -> null
+                    PathEntry.Directory -> findNestedRepository(parentDirectory)
+                    PathEntry.SymbolicLink -> OutputPathOccupant.BeneathSymbolicLink(parentDirectory)
+                    PathEntry.RegularFile,
+                    PathEntry.Other,
+                    -> OutputPathOccupant.BeneathNonDirectory(parentDirectory)
                 }
+            },
+            onError = OutputPathOccupant::Uninspectable,
+        )
 
-            else ->
-                inspectContent(
-                    path = path,
-                    recordedDigest = recordedDigest,
-                    original = ReplacedFile.RegularFile,
-                    unmodifiedOutput = OutputPathOccupant.UnmodifiedOutput(path),
-                )
-        }
-    }
+    private fun findNestedRepository(directory: String): OutputPathOccupant? =
+        fileQueryRepository.entryAt("$directory/$GIT_ENTRY").fold(
+            onSuccess = { entry ->
+                if (entry == PathEntry.Absent) null else OutputPathOccupant.BeneathNestedRepository(directory)
+            },
+            onError = OutputPathOccupant::Uninspectable,
+        )
 
-    private fun inspectContent(
-        path: String,
-        recordedDigest: String?,
-        original: ReplacedFile,
-        unmodifiedOutput: OutputPathOccupant,
-    ): Result<OutputPathOccupant, LoadoutError> =
-        opensWithGeneratedOutputHeader(path).flatMap { hasHeader ->
-            when {
-                !hasHeader ->
-                    Result.Success(OutputPathOccupant.UserContent(path, original, UserContentOrigin.HandWritten))
+    private fun inspectEntry(path: String): OutputPathOccupant =
+        fileQueryRepository.entryAt(path).fold(
+            onSuccess = { entry ->
+                when (entry) {
+                    PathEntry.Absent -> OutputPathOccupant.Absent
+                    PathEntry.RegularFile -> inspectRegularFile(path)
+                    PathEntry.SymbolicLink -> OutputPathOccupant.SymbolicLink
+                    PathEntry.Directory,
+                    PathEntry.Other,
+                    -> OutputPathOccupant.NotARegularFile
+                }
+            },
+            onError = OutputPathOccupant::Uninspectable,
+        )
 
-                recordedDigest == null ->
-                    Result.Success(unmodifiedOutput)
-
-                else ->
-                    fileDigestRepository.digestFile(path).map { digest ->
-                        if (digest == recordedDigest) {
-                            unmodifiedOutput
-                        } else {
-                            OutputPathOccupant.UserContent(path, original, UserContentOrigin.EditedOutput)
-                        }
-                    }
-            }
-        }
-
-    private fun opensWithGeneratedOutputHeader(path: String): Result<Boolean, LoadoutError> =
+    private fun inspectRegularFile(path: String): OutputPathOccupant =
         fileQueryRepository
             .readFileBytes(path, GENERATED_OUTPUT_HEADER_PREFIX_BYTES)
-            .map { leadingBytes -> hasGeneratedOutputHeader(leadingBytes.decodeToString()) }
-
-    private fun symbolicLinkTarget(path: String): Result<String, LoadoutError> =
-        fileQueryRepository.canonicalPath(path).flatMap { target ->
-            fileQueryRepository.canonicalPath(WORKTREE_ROOT).map { worktreeRoot ->
-                if (target.startsWith("$worktreeRoot/")) target.removePrefix("$worktreeRoot/") else target
+            .flatMap { leadingBytes ->
+                fileDigestRepository.digestFile(path).map { digest ->
+                    OutputPathOccupant.RegularFile(
+                        digest = digest,
+                        hasGeneratedHeader = hasGeneratedOutputHeader(leadingBytes.decodeToString()),
+                    )
+                }
             }
-        }
+            .fold(onSuccess = { file -> file }, onError = OutputPathOccupant::Uninspectable)
 }

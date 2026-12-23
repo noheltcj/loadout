@@ -1,27 +1,25 @@
 package domain.entity
 
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import domain.entity.error.LoadoutError
+import domain.policy.OutputFilePath
 
-@Serializable
-sealed interface LocalLoadoutState {
-    @Serializable
-    @SerialName("inactive")
-    data object Inactive : LocalLoadoutState
+data class LocalLoadoutState(
+    /** Null when no loadout is active. The managed outputs outlive the selection. */
+    val activeLoadoutName: String?,
+    /** The digest of the content Loadout last wrote to each path. */
+    val managedOutputs: Map<OutputFilePath, ContentDigest>,
+)
 
-    @Serializable
-    @SerialName("active")
-    data class Active(
-        val loadoutName: String,
-        val lastWrite: OutputFilesWrite,
-    ) : LocalLoadoutState
+sealed interface LocalLoadoutStateReading {
+    data class Readable(val state: LocalLoadoutState) : LocalLoadoutStateReading
+
+    data class Unreadable(val error: LoadoutError.UnreadableLocalState) : LocalLoadoutStateReading
 }
 
-/** Lets Loadout tell its own unmodified output apart from a user's edits. */
-@Serializable
-data class OutputFilesWrite(
-    val composedContentHash: String,
-    /** Shared by every output file, since each receives the same bytes. */
-    val writtenContentDigest: String,
-    val outputFiles: Set<String>,
-)
+/** Empty when the state is unreadable, because it is then no evidence of ownership. */
+val LocalLoadoutStateReading.managedOutputs: Map<OutputFilePath, ContentDigest>
+    get() =
+        when (this) {
+            is LocalLoadoutStateReading.Readable -> state.managedOutputs
+            is LocalLoadoutStateReading.Unreadable -> emptyMap()
+        }

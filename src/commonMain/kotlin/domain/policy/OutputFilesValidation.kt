@@ -5,13 +5,15 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.entity.packaging.mapResults
 
-private const val OUTPUT_FILES_FIELD = "output-files"
-private const val GIT_DIRECTORY = ".git"
+internal const val OUTPUT_FILES_FIELD = "output-files"
+
+/** A directory in a main worktree, and a file in a linked worktree or submodule. */
+internal const val GIT_ENTRY = ".git"
 
 /** Leaves out the fragments home, which only each repository's settings know, so callers that have it add it. */
 internal fun reservedOutputDirectories(loadoutFileLocations: LoadoutFileLocations): List<String> =
     listOf(
-        GIT_DIRECTORY,
+        GIT_ENTRY,
         loadoutFileLocations.hooksDirectory,
         loadoutFileLocations.loadoutsDirectory,
         loadoutFileLocations.backupsDirectory,
@@ -49,7 +51,7 @@ internal data class OutputFileRejection(
 
 /**
  * Entries are compared case-insensitively because macOS and Windows treat paths that differ only by case as one file,
- * so removing one of them would delete the other.
+ * so removing one of them would delete the other. The first of two colliding entries is kept.
  */
 internal fun repairOutputFileList(
     outputFiles: List<String>,
@@ -62,7 +64,7 @@ internal fun repairOutputFileList(
         )
     }
 
-private fun validateOutputFile(
+internal fun validateOutputFile(
     outputFile: String,
     reservedDirectories: List<String>,
 ): Result<OutputFilePath, LoadoutError.ValidationError> =
@@ -87,22 +89,32 @@ private fun OutputFilesRepair.including(
     outputFile: String,
     candidate: OutputFilePath,
 ): OutputFilesRepair {
-    val sameFile = outputFiles.firstOrNull { accepted -> accepted.value.equals(candidate.value, ignoreCase = true) }
+    val collision = outputFiles.firstOrNull { accepted -> accepted.isInside(candidate) || candidate.isInside(accepted) }
 
-    return when (sameFile) {
-        null -> copy(outputFiles = outputFiles + candidate)
-        candidate -> this
+    return when {
+        collision == null -> copy(outputFiles = outputFiles + candidate)
+        collision == candidate -> this
         else ->
             rejecting(
                 outputFile,
-                LoadoutError.ValidationError(
-                    OUTPUT_FILES_FIELD,
-                    "'$outputFile' and '${sameFile.value}' differ only by case, so macOS and Windows treat them " +
-                        "as one file",
-                ),
+                LoadoutError.ValidationError(OUTPUT_FILES_FIELD, describeCollision(outputFile, candidate, collision)),
             )
     }
 }
+
+private fun OutputFilePath.isInside(other: OutputFilePath): Boolean = isInside(other.value)
+
+private fun describeCollision(
+    outputFile: String,
+    candidate: OutputFilePath,
+    accepted: OutputFilePath,
+): String =
+    if (candidate.value.equals(accepted.value, ignoreCase = true)) {
+        "'$outputFile' and '${accepted.value}' differ only by case, so macOS and Windows treat them as one file"
+    } else {
+        "'$outputFile' and '${accepted.value}' cannot both be output files, because one is a directory in the " +
+            "other's path"
+    }
 
 private fun OutputFilesRepair.rejecting(
     outputFile: String,

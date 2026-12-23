@@ -1,5 +1,7 @@
 # Register references without owning the project's hooks directory
 
+> **Historical plan.** [Finish configurable output files safely](configurable-output-files.md) supersedes this registration strategy. The completed steps and validation below describe the implementation at `8dc18e1`.
+
 ## Contract
 
 - Shared initialization leaves `core.hooksPath` unchanged and uses Git's default hooks directory when it is unset.

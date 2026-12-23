@@ -8,8 +8,8 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
 /**
- * Each repository also reserves its own fragments home, which differs by repository, so
- * [repairUserSettingsForRepository] checks it when a repository resolves its output files.
+ * Does not check the list against the fragments home, which differs by repository.
+ * [repairUserSettingsForRepository] does.
  */
 fun validateUserSettings(
     settings: UserSettings,
@@ -21,7 +21,15 @@ fun validateUserSettings(
 data class UserSettingsRepair(
     val settings: UserSettings,
     val warnings: List<UserSettingsRepairWarning>,
-)
+) {
+    val outputFiles: OutputFilesReading
+        get() =
+            if (warnings.all { warning -> warning is UserSettingsRepairWarning.UnreadableSettingsReplaced }) {
+                readKnownOutputFiles(settings.outputFiles)
+            } else {
+                readUnknownOutputFiles(settings.outputFiles, layerToRepair = SettingsLayer.User)
+            }
+}
 
 sealed interface UserSettingsRepairWarning {
     data class UnreadableSettingsIgnored(
@@ -34,19 +42,19 @@ sealed interface UserSettingsRepairWarning {
         val error: LoadoutError.UnreadableUserSettings,
     ) : UserSettingsRepairWarning
 
+    data object EmptyOutputFileListIgnored : UserSettingsRepairWarning
+
     data class InvalidOutputFileIgnored(
         val invalidOutputFile: String,
         val error: LoadoutError.ValidationError,
     ) : UserSettingsRepairWarning
 }
 
-/** An unreadable file reads as empty settings. */
 fun repairUserSettings(
     file: UserSettingsFile,
     loadoutFileLocations: LoadoutFileLocations,
 ): UserSettingsRepair = repairUserSettingsAgainst(file, reservedOutputDirectories(loadoutFileLocations))
 
-/** A list left with no valid entries becomes unset, so the repository setting applies instead. */
 fun repairUserSettingsForRepository(
     file: UserSettingsFile,
     loadoutFileLocations: LoadoutFileLocations,
@@ -76,12 +84,16 @@ private fun repairPresentUserSettings(
     reservedDirectories: List<String>,
 ): UserSettingsRepair {
     val repair = settings.outputFiles?.let { outputFiles -> repairOutputFileList(outputFiles, reservedDirectories) }
+    val emptyListWarnings =
+        listOfNotNull(
+            UserSettingsRepairWarning.EmptyOutputFileListIgnored.takeIf { settings.outputFiles?.isEmpty() == true }
+        )
 
     return UserSettingsRepair(
         settings =
         settings.copy(outputFiles = repair?.outputFiles?.map(OutputFilePath::value)?.ifEmpty { null }),
         warnings =
-        repair?.rejections.orEmpty().map { rejection ->
+        emptyListWarnings + repair?.rejections.orEmpty().map { rejection ->
             UserSettingsRepairWarning.InvalidOutputFileIgnored(rejection.outputFile, rejection.error)
         },
     )
