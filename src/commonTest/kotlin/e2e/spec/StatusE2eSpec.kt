@@ -243,7 +243,7 @@ class StatusE2eSpec : E2eBehaviorSuite({
 
                         then("it says that it keeps the files it manages until the settings are fixed") {
                             execution.result.shouldContainInStderr(
-                                " fixed, Loadout keeps the output files that it already manages.\n"
+                                " fixed, Loadout will keep managing the same output files.\n"
                             )
                         }
 

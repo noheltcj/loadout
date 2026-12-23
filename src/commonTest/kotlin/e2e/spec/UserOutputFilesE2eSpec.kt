@@ -36,7 +36,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 
-private const val FIRST_RUN_HINT = "Only use some of these agents? Run: loadout config --user --output-files CLAUDE.md"
+private const val FIRST_RUN_HINT = "To generate only CLAUDE.md, run loadout config --user --output-files CLAUDE.md"
 private const val NOTES_FILE_PATH = "docs/notes.md"
 private const val NOTES_IN_FRAGMENTS_HOME = "fragments/notes.md"
 private const val UNREADABLE_USER_SETTINGS = "Could not read the user settings in"
@@ -74,8 +74,8 @@ class UserOutputFilesE2eSpec : E2eBehaviorSuite({
                     execution.result.shouldContainInStdout("User settings: ${execution.scenario.userSettingsPath}\n")
                 }
 
-                then("it tells the user that repositories apply the setting on their next sync") {
-                    execution.result.shouldContainInStdout("Repositories apply this on their next sync.")
+                then("it reminds the user to sync each repository") {
+                    execution.result.shouldContainInStdout("Sync each repository to apply this change.")
                 }
             }
 
@@ -102,8 +102,8 @@ class UserOutputFilesE2eSpec : E2eBehaviorSuite({
                     seed = initializedRepository,
                 )
 
-                then("it outputs an error that --default-loadout is a repository setting") {
-                    execution.result.shouldContainInStderr("--default-loadout is a repository setting; remove --user.")
+                then("it explains why --default-loadout cannot be used with --user") {
+                    execution.result.shouldContainInStderr("--default-loadout is a repo setting. Omit --user.")
                 }
 
                 then("it exits with result 1") {
@@ -364,7 +364,7 @@ class UserOutputFilesE2eSpec : E2eBehaviorSuite({
                     action("loadout sync is run") {
                         val execution by memoizedAction("sync", seed = userSettingsAreUnreadable)
 
-                        then("it keeps the output files that it already manages") {
+                        then("it keeps managing the same output files") {
                             execution.scenario.readManagedPaths().shouldContainExactly(defaultOutputFilePaths)
                         }
 

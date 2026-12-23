@@ -11,7 +11,7 @@ import domain.entity.packaging.Result
 import domain.repository.GitExcludeRepository
 import domain.repository.GitRepositoryLayoutRepository
 
-/** Changes nothing unless local mode is recorded, because writing a section would record a mode that nobody chose. */
+/** Only update an existing local setup. Creating a section here would also choose a mode for the user. */
 class IgnoreFragmentsHomesUseCase(
     private val gitRepositoryLayoutRepository: GitRepositoryLayoutRepository,
     private val gitExcludeRepository: GitExcludeRepository,

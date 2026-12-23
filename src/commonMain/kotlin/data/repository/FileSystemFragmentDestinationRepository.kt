@@ -14,9 +14,8 @@ class FileSystemFragmentDestinationRepository(
     private val pathResolver: CanonicalPathResolver,
 ) : FragmentDestinationRepository {
     /**
-     * Both the fragments home and the nearest existing destination ancestor must resolve inside the
-     * repository. When the fragments home already exists, the destination must also resolve below that
-     * exact canonical directory.
+     * Resolve links before checking that the fragments directory and the destination's closest existing parent
+     * are both inside the repository. If the fragments directory exists, the destination must also stay inside it.
      */
     override fun authorizeDestination(
         fragmentsHome: RepositoryDirectoryPath,

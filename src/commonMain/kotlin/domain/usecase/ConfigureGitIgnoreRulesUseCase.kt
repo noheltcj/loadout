@@ -19,9 +19,8 @@ import domain.repository.GitRepositoryLayoutRepository
 
 sealed interface RepositoryModeSelection {
     /**
-     * The exclude file is the only record of the mode. When it holds none, for example because the update that should
-     * have recorded it failed, this records shared mode. Advice that leads to `use` or `sync` in that state must name
-     * `init --mode local` first.
+     * The exclude file is the only place we store the mode. Without a saved mode, `use` and `sync`
+     * default to shared mode. For local setups, suggest `init --mode local` first.
      */
     data object Recorded : RepositoryModeSelection
 
@@ -34,7 +33,7 @@ sealed interface RepositoryModeSelection {
 sealed interface WorktreeClaim {
     data class Managed(val paths: Set<OutputFilePath>) : WorktreeClaim
 
-    /** The local state is unreadable, so the claim that the exclude file already records stays as it is. */
+    /** Keep the existing exclude rules when we can't read this worktree's local state. */
     data object Unknown : WorktreeClaim
 }
 
@@ -53,7 +52,7 @@ data class ConfigureGitIgnoreRulesInput(
 sealed interface ConfigureGitIgnoreRulesResult {
     data object NotAGitRepository : ConfigureGitIgnoreRulesResult
 
-    /** Exclude patterns are anchored to the worktree root, and the workspace is its directory [prefix]. */
+    /** Patterns start at the worktree root, but this workspace is in the [prefix] subdirectory. */
     data class NestedWorkspace(val prefix: String) : ConfigureGitIgnoreRulesResult
 
     data class Configured(
@@ -64,14 +63,14 @@ sealed interface ConfigureGitIgnoreRulesResult {
         val excludeFilePath: String,
     ) : ConfigureGitIgnoreRulesResult
 
-    /** Ignore rules never fail a command: callers warn and carry on. */
+    /** Warn if the update fails and let the command continue. */
     data class Failed(
         val error: LoadoutError,
     ) : ConfigureGitIgnoreRulesResult
 }
 
 /**
- * Keeps Loadout's per-clone files out of Git through `info/exclude`, so the team's `.gitignore` is never edited.
+ * Keep per-clone ignore rules in `info/exclude` so they don't change the team's `.gitignore`.
  */
 class ConfigureGitIgnoreRulesUseCase(
     private val gitRepositoryLayoutRepository: GitRepositoryLayoutRepository,
@@ -157,7 +156,7 @@ class ConfigureGitIgnoreRulesUseCase(
         return when (mode) {
             RepositoryMode.Local -> sections
 
-            // Git ignores what any section lists, so one worktree's pattern would hide the fragments that all commit.
+            // Git applies every section to all worktrees. One leftover rule could hide shared fragments everywhere.
             RepositoryMode.Shared ->
                 sections
                     .mapValues { (_, section) -> section.copy(fragmentsDirectoryPatterns = emptyList()) }
@@ -175,7 +174,6 @@ class ConfigureGitIgnoreRulesUseCase(
         return when (mode) {
             RepositoryMode.Shared -> sharedModePatterns
 
-            // Local mode also keeps the files a shared repository would commit out of Git.
             RepositoryMode.Local ->
                 sharedModePatterns +
                     anchoredFilePattern(loadoutFileLocations.repositorySettingsFile) +

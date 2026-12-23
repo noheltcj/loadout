@@ -15,7 +15,6 @@ class CheckReleasedFileVisibilityUseCase(
     private val inspectOutputPath: InspectOutputPathUseCase,
     private val gitIgnoreRepository: GitIgnoreRepository,
 ) {
-    /** Leaves out every path that was not checked. */
     operator fun invoke(releases: List<ReleasingAction>): Map<OutputFilePath, GitVisibility> {
         val paths =
             releases

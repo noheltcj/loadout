@@ -41,7 +41,7 @@ class HarnessIsolationE2eSpec : E2eBehaviorSuite({
                     execution.result.shouldHaveExitCode(0)
                 }
 
-                then("it behaves like the loadout cli entrypoint") {
+                then("it prints the Loadout help text") {
                     execution.result.shouldContainInStdout("Composable, shareable .md system prompts")
                 }
             }

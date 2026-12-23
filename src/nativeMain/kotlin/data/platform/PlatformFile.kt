@@ -4,14 +4,13 @@ import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.ExperimentalForeignApi
 import platform.posix.FILE
 
-/** Moves buffered writes out of the process and onto the disk. */
+/** Flushes buffered writes to disk. */
 @OptIn(ExperimentalForeignApi::class)
 internal expect fun platformFlush(file: CPointer<FILE>): Boolean
 
 /**
- * Opens an empty file at [path] for writing. On POSIX, it takes the permissions of a regular file at [modelPath],
- * following links, and a new file is never more accessible than that. Windows ignores [modelPath], because a new file
- * takes its access rules from its directory.
+ * Opens an empty file at [path] for writing. On POSIX, follow links at [modelPath] and use the regular
+ * file's permissions as an upper bound. On Windows, the new file inherits permissions from its directory.
  */
 @OptIn(ExperimentalForeignApi::class)
 internal expect fun platformCreateFileLike(

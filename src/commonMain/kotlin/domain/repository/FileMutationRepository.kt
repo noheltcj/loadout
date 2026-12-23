@@ -9,7 +9,7 @@ interface FileMutationRepository {
         content: String,
     ): Result<Unit, LoadoutError.FileSystemError>
 
-    /** Replaces the whole file or nothing. A symbolic link at [path] is replaced, and its target is left alone. */
+    /** Replaces [path] atomically. If it's a symlink, the target stays untouched. */
     fun replaceFile(
         path: String,
         content: String,

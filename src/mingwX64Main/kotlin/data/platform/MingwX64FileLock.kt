@@ -10,7 +10,7 @@ import platform.windows.GetLastError
 import platform.windows.INVALID_HANDLE_VALUE
 import platform.windows.OPEN_ALWAYS
 
-/** An open handle that shares no access keeps every other process from opening the file. */
+/** Opening the file without sharing blocks other processes from opening it. */
 @OptIn(ExperimentalForeignApi::class)
 internal actual fun platformTryLock(path: String): FileLockAttempt {
     val handle =

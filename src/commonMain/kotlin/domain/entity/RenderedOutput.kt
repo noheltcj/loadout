@@ -1,6 +1,6 @@
 package domain.entity
 
-/** [content] includes the generated header, so it names the loadout. */
+/** The header in [content] includes the loadout name. */
 data class RenderedOutput(
     val loadoutName: String,
     val content: String,

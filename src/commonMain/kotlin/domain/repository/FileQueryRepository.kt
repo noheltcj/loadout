@@ -28,7 +28,7 @@ interface FileQueryRepository {
 
     fun canonicalPath(path: String): Result<String, LoadoutError>
 
-    /** Includes symbolic links to missing files, so a caller can tell an unreadable file from an absent one. */
+    /** Includes dangling symlinks so callers can distinguish missing files from unreadable ones. */
     fun listFiles(
         directory: String,
         extension: String? = null,

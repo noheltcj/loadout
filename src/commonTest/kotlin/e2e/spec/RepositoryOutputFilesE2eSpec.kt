@@ -63,7 +63,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 
-// Init creates an empty default loadout, so its composed body is empty.
+// A fresh default loadout has no fragments, so only the header is generated.
 private const val DEFAULT_LOADOUT_BODY = ""
 private const val MAIN_WORKTREE_EXCLUDE_KEY = "main"
 private const val OUTPUT_FILES_VALIDATION_ERROR = "Validation error in 'output-files'"
@@ -1286,7 +1286,7 @@ class RepositoryOutputFilesE2eSpec : E2eBehaviorSuite({
                         execution.result.shouldContainInStderr(INVALID_OUTSIDE_OUTPUT_FILE_WARNING)
                     }
 
-                    then("it keeps the output files that it already manages") {
+                    then("it keeps managing the same output files") {
                         execution.scenario.readManagedPaths().shouldContainExactly(defaultOutputFilePaths)
                     }
 

@@ -293,7 +293,7 @@ private fun createTemporaryDirectoryInternal(prefix: String): String {
 
 @OptIn(ExperimentalForeignApi::class)
 private fun deleteRecursivelyInternal(path: String) {
-    // Unlink before following, so cleanup never recurses into a link target outside the sandbox.
+    // Remove the link itself so cleanup can't delete files outside the sandbox.
     if (platformPathEntry(path) == PathEntry.SymbolicLink) {
         check(unlink(path) == 0) { "Failed to remove symbolic link '$path'" }
         return

@@ -43,7 +43,7 @@ private data class FragmentMove(
 val LoadoutActivation.isComplete: Boolean
     get() = this is LoadoutActivation.Finished && application.pendingCleanup.isEmpty()
 
-/** [retryArguments] are the `loadout` arguments to suggest after a conflict or a failure, without `--adopt` options. */
+/** Omit `--adopt` from [retryArguments]. The files that still need it depend on where the command failed. */
 fun CliktCommand.echoLoadoutActivation(
     activation: LoadoutActivation,
     composedContentLength: Int,
@@ -123,13 +123,13 @@ private fun CliktCommand.echoRetryCommandAfterRepair(
     retryCommand: String,
 ) {
     echo(
-        "Fix $settingsToFix first, because until then Loadout keeps only the files that it already manages. Then run:",
+        "Fix $settingsToFix first. Otherwise, the retry will only update files Loadout already manages. Then run:",
         err = true,
     )
     echo("  $retryCommand", err = true)
 }
 
-/** `sync` reads the mode from the exclude file, so `init` suggests itself again while the mode is unrecorded. */
+/** If `init` couldn't save the mode in the exclude file, `sync` won't know which mode to use. Retry `init`. */
 fun followUpArguments(
     ignoreRules: ConfigureGitIgnoreRulesResult,
     retryArguments: List<String>,
@@ -164,7 +164,7 @@ fun CliktCommand.echoSettingsWarnings(
     echoOutputFilesWarnings(context.outputFiles, groups)
 }
 
-// Warnings go to stderr so they survive the auto-sync hooks, which discard stdout.
+// Auto-sync hooks discard stdout, so warnings need to go to stderr.
 fun CliktCommand.echoUnreadableLocalStateWarning(localState: LocalLoadoutStateReading) {
     when (localState) {
         is LocalLoadoutStateReading.Readable -> Unit
@@ -207,9 +207,9 @@ private fun CliktCommand.echoConflicts(
 }
 
 /**
- * Generated text already comes from fragments, so moving the file into one would repeat them. A `loadout config` change
- * drops settings that Loadout cannot read or rejects, so the advice leaves it out while the settings are unreadable or
- * the output file list is unknown.
+ * Linking a whole generated file would duplicate the original fragments.
+ * Only suggest changing the output files when the settings are clear. Saving with `loadout config`
+ * can discard settings that Loadout couldn't read or validate.
  */
 private fun describeAlternativesToAdopting(
     conflicts: List<OutputConflict>,
@@ -292,7 +292,7 @@ private fun CliktCommand.echoFilesBeforeFailure(
     if (paths.isNotEmpty()) echo("Files already $change: ${paths.describe()}", err = true)
 }
 
-/** [followUpArguments] are the `loadout` arguments to suggest for later steps, without `--adopt` options. */
+/** Pass [followUpArguments] without any `--adopt` options. */
 fun CliktCommand.echoCompletedActivation(
     activation: LoadoutActivation.Finished,
     composedContentLength: Int,
@@ -416,7 +416,7 @@ private fun CliktCommand.echoBackups(backups: List<CompletedBackup>) {
     }
 }
 
-/** The suggested commands reactivate the saved selection, so this activation must have saved its loadout. */
+/** Suggest these commands only after saving the active loadout. They rely on that selection. */
 private fun CliktCommand.echoFragmentAdvice(
     backups: List<CompletedBackup>,
     loadoutName: String,

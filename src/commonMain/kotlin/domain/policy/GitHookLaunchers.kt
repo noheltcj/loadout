@@ -3,13 +3,12 @@ package domain.policy
 import domain.entity.GitHookEvent
 
 /**
- * Git appends the hook's arguments to a configured command, so the command has to end in something that accepts them.
- * A missing launcher or a failing sync must not fail the Git command that ran the hook.
+ * Git appends the hook arguments to this command. End with a function call so the arguments reach the launcher.
+ * Git should still succeed if the launcher is missing or sync fails.
  */
 internal fun registeredHookCommand(launcherPath: String): String =
     "loadout_hook() { ${manualHookCall(launcherPath)}; }; loadout_hook"
 
-/** For a shell script that Git runs as the hook. */
 internal fun manualHookCall(launcherPath: String): String =
     "if [ -x $launcherPath ]; then $launcherPath \"\$@\" || :; fi"
 
@@ -24,7 +23,7 @@ private const val SCRIPT_HEADER = """#!/bin/sh
 
 """
 
-private const val SKIP_FILE_CHECKOUTS = $$"""# Git passes 0 when it checked out single files instead of a branch.
+private const val SKIP_FILE_CHECKOUTS = $$"""# Git passes 0 for a file checkout. Only sync on branch changes.
 if [ "$3" = 0 ]; then
     exit 0
 fi
@@ -32,7 +31,7 @@ fi
 """
 
 private const val SYNC_AUTOMATICALLY = $$"""loadout=${LOADOUT_BIN:-loadout}
-# Git clients that do not start from a shell often have a short PATH.
+# GUI clients may not inherit the shell's PATH.
 PATH="${PATH:+$PATH:}/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:$HOME/bin:/usr/bin"
 
 if ! command -v "$loadout" >/dev/null 2>&1; then

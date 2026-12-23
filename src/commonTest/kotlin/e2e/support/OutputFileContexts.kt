@@ -14,7 +14,7 @@ fun E2eScenario.givenGitIndexUsesVersion4() {
     requireSetupGit("update-index", "--index-version", "4")
 }
 
-/** Adds only the index entry, so the spelling does not depend on what the file system reports. */
+/** Set the capitalization directly in Git's index, independent of the filesystem. */
 fun E2eScenario.givenGitIndexContains(path: String) {
     val blob = requireSetupGit("rev-parse", "HEAD:README.md").stdout.trim()
     requireSetupGit("update-index", "--add", "--cacheinfo", "$REGULAR_FILE_MODE,$blob,$path")

@@ -6,8 +6,7 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
 /**
- * Output files are checked against the validated fragments home, so moving the fragments home over a configured output
- * file is rejected.
+ * Validate the fragments directory first. Changing it could put an existing output file inside it.
  */
 fun validateRepositorySettings(
     settings: RepositorySettings,
@@ -65,7 +64,7 @@ data class RepositorySettingsRepair(
 sealed interface FragmentsHomeReading {
     data class Known(val path: String) : FragmentsHomeReading
 
-    /** The repaired settings hold the default, which may not be the directory that the user configured. */
+    /** The fallback directory may differ from the one the user configured. */
     data object Unknown : FragmentsHomeReading
 }
 

@@ -54,7 +54,7 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
                 )
 
             try {
-                // Decoding once, after every byte is read, keeps characters that straddle two reads intact.
+                // Decode once at the end. A multibyte character can span two reads.
                 readAllBytes(file, path).map(ByteArray::decodeToString)
             } finally {
                 fclose(file)
@@ -331,7 +331,7 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
             writeBytes(file, path, bytes, bytes.size)
         }
 
-    /** Reports a failed flush or close, either of which can lose bytes that [write] appeared to write. */
+    /** Check both flush and close. Either can fail after [write] reports success. */
     private fun writeAndClose(
         file: CPointer<FILE>,
         path: String,
@@ -382,7 +382,7 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
         }
     }
 
-    /** Fills [buffer] from [offset] and returns the number of bytes read, which is 0 only at the end of the file. */
+    /** Reads into [buffer] starting at [offset]. Returns the byte count, or 0 at end of file. */
     private fun readBytes(
         file: CPointer<FILE>,
         path: String,
@@ -418,7 +418,7 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
     }
 }
 
-/** On the same file system as [path], because a rename cannot cross file systems. */
+/** Keep the temporary file on the same filesystem as [path] so we can rename it. */
 private fun temporarySiblingOf(path: String): String {
     val fileNameStart = path.lastIndexOfAny(charArrayOf('/', '\\')) + 1
     val randomSuffix = Random.nextLong().toULong().toString(radix = 16).padStart(length = 16, padChar = '0')

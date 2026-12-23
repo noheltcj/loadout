@@ -1,13 +1,13 @@
 package domain.entity
 
 sealed interface UserConfigDirectory {
-    /** [pathInHome] is [path] relative to the home directory when it lies inside it. */
+    /** [pathInHome] is the path relative to the user's home directory, or null for paths outside it. */
     data class Determined(
         val path: String,
         val pathInHome: String?,
     ) : UserConfigDirectory
 
-    /** None of [environmentVariables] names an absolute directory. */
+    /** No entry in [environmentVariables] points to an absolute directory. */
     data class Undeterminable(
         val environmentVariables: List<String>,
     ) : UserConfigDirectory

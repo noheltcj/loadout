@@ -8,8 +8,7 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
 /**
- * Does not check the list against the fragments home, which differs by repository.
- * [repairUserSettingsForRepository] does.
+ * The fragments directory varies by repository. [repairUserSettingsForRepository] checks it later.
  */
 fun validateUserSettings(
     settings: UserSettings,

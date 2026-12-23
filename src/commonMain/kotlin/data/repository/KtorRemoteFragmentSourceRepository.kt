@@ -33,7 +33,7 @@ class KtorRemoteFragmentSourceRepository(
             HttpClient(engine.value) {
                 // The host allowlist only authorizes the requested URL, not redirect targets.
                 followRedirects = false
-                // Channel transformation copies the response ahead of the bounded reader.
+                // Ktor's channel transformation would copy the response before we could enforce the size limit.
                 useDefaultTransformers = false
                 install(HttpTimeout) {
                     connectTimeoutMillis = 5_000
@@ -105,7 +105,7 @@ class KtorRemoteFragmentSourceRepository(
             )
         }
 
-        // Content-Length is advisory; readBoundedBody enforces the limit.
+        // Enforce the limit in readBoundedBody even if the server sends Content-Length.
         val advertisedLength = response.contentLength()
         if (advertisedLength != null && advertisedLength > maximumBytes) {
             return Result.Error(LoadoutError.FragmentCopyTooLarge(maximumBytes))

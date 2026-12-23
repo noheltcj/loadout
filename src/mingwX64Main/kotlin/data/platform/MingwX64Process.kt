@@ -165,7 +165,7 @@ private fun readEnvironmentEntries(): List<String> {
     }
 }
 
-/** Skips relative entries, which would name a directory inside the repository. */
+/** Ignore relative PATH entries to avoid running executables from the repository. */
 private fun findOnPath(
     executableName: String,
     environment: List<String>,

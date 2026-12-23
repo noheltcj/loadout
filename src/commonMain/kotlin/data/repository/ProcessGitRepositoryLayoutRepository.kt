@@ -57,7 +57,7 @@ class ProcessGitRepositoryLayoutRepository(
             )
     }
 
-    /** True for a path that cannot be examined, because only a missing one is evidence that a worktree is gone. */
+    /** An inaccessible directory may still exist. Only drop a worktree when we know it's gone. */
     private fun mayExist(path: String): Boolean = fileQueryRepository.entryAt(path) != Result.Success(PathEntry.Absent)
 }
 

@@ -5,7 +5,7 @@ private const val SECONDS_PER_MINUTE = 60L
 private const val SECONDS_PER_HOUR = 3_600L
 private const val SECONDS_PER_DAY = 86_400L
 
-// Constants of the days-to-civil-date conversion, which counts 400-year eras from 0000-03-01.
+// The calendar conversion counts 400-year periods starting on 0000-03-01.
 private const val DAYS_FROM_ERA_START_TO_EPOCH = 719_468L
 private const val DAYS_PER_ERA = 146_097L
 private const val YEARS_PER_ERA = 400L

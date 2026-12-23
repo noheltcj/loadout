@@ -83,7 +83,7 @@ class SyncCommand(
         }
     }
 
-    /** Plain `sync` takes only the active loadout, which can differ from the one `--auto` chose or not exist. */
+    /** Retry with the loadout `--auto` chose. The active loadout may differ or be unset. */
     private fun retryArguments(activation: LoadoutActivation): List<String> =
         if (autoSync) listOf("use", activation.plan.rendered.loadoutName) else listOf(COMMAND_NAME)
 

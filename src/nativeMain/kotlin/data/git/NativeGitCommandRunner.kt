@@ -27,7 +27,7 @@ class NativeGitCommandRunner : GitCommandRunner {
         }
 }
 
-/** Git exports some of these to the hooks it runs, where they would override the working directory. */
+/** Git passes these variables to hooks. They can override the repository selected by the working directory. */
 private val REPOSITORY_SELECTING_VARIABLES =
     listOf(
         "GIT_DIR",

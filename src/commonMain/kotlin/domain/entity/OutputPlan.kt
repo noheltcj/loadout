@@ -42,7 +42,7 @@ sealed interface ConflictReason {
 
 sealed interface OutputAction : PlannedOutput
 
-/** Drops Loadout's record of a file and keeps the file. */
+/** Stop managing the file but leave it on disk. */
 sealed interface ReleasingAction : OutputAction {
     val reason: ReleaseReason
 }
@@ -98,7 +98,7 @@ sealed interface DroppedOutputAction : OutputAction {
         val recordedDigest: ContentDigest,
     ) : DroppedOutputAction
 
-    /** The file is already gone, or a requested path names the same file, so only the record is dropped. */
+    /** Drop just the record. The file is missing or another requested path points to it. */
     data class Forget(override val path: OutputFilePath) : DroppedOutputAction
 
     data class Release(
@@ -166,7 +166,6 @@ sealed interface OutputPlan {
     ) : OutputPlan
 }
 
-/** The records to keep once the requested files are written and before any dropped file is removed. */
 internal fun OutputPlan.Ready.recordsBeforeRemovals(): Map<OutputFilePath, ContentDigest> =
     actions.requested
         .filter { action ->

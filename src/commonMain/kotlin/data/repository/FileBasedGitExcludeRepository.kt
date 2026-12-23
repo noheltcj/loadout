@@ -27,17 +27,12 @@ private const val MAIN_WORKTREE_KEY = "main"
 private const val LINKED_WORKTREE_KEY_PREFIX = "worktrees/"
 
 private data class ExcludeFileRevision(
-    /** The exclude file itself, or the file its symbolic link leads to. */
     val targetPath: String,
     val currentContent: String,
     val updatedContent: String,
 )
 
-/**
- * Everything outside Loadout's sections belongs to the user and is kept byte for byte. Lines inside a section are
- * Loadout's and may be replaced. A file whose section markers cannot be parsed unambiguously is reported instead of
- * rewritten.
- */
+/** If the markers don't clearly identify the sections, report the error and leave the file alone. */
 class FileBasedGitExcludeRepository(
     private val fileQueryRepository: FileQueryRepository,
     private val fileMutationRepository: FileMutationRepository,
@@ -78,7 +73,7 @@ class FileBasedGitExcludeRepository(
             }
         }
 
-    /** Replacing the file at a symbolic link would replace the link, so the update goes to the file it leads to. */
+    /** Update the target so the atomic rename doesn't replace the symlink itself. */
     private fun resolveTarget(excludeFilePath: String): Result<String, LoadoutError> =
         fileQueryRepository.entryAt(excludeFilePath).flatMap { entry ->
             if (entry == PathEntry.SymbolicLink) {
@@ -175,7 +170,7 @@ private val RepositoryMode.labelName: String
             RepositoryMode.Local -> "local"
         }
 
-// Linked worktrees are keyed by their path under the common directory, so one named `main` stays distinct.
+// Use the path under Git's common directory to distinguish a linked worktree named `main` from the main worktree.
 private val GitWorktree.key: String
     get() =
         when (this) {
@@ -358,7 +353,7 @@ private fun GitExcludeSections.toManagedSections(): List<ManagedSection> {
     }
 }
 
-/** Adds no blank lines, because nothing could tell them from the user's own when a section is dropped. */
+/** Don't add blank lines. There's no way to tell whose they are when removing a section. */
 private fun List<ExcludeBlock>.render(): String =
     fold("") { content, block ->
         when (block) {

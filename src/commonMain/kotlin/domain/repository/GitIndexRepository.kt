@@ -6,6 +6,6 @@ import domain.entity.packaging.Result
 import domain.policy.OutputFilePath
 
 interface GitIndexRepository {
-    /** Paths are compared ignoring case. A failed lookup is an error, so it never reads as untracked paths. */
+    /** Match paths case-insensitively. A failed lookup must never make a tracked file look untracked. */
     fun findTracking(paths: Set<OutputFilePath>): Result<GitTracking, LoadoutError>
 }

@@ -40,7 +40,7 @@ class UserSettingsValidationSpec : BehaviorSpec({
         When("the user settings are validated") {
             val validation = validateUserSettings(settings, loadoutFileLocations)
 
-            Then("it accepts the list, because each repository checks its own fragments home") {
+            Then("it accepts the list") {
                 validation.accepted() shouldBe settings
             }
         }

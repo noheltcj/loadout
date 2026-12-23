@@ -62,7 +62,7 @@ private val releasedPath = OutputFilePath("docs/AGENTS.md")
 private val pendingPath = OutputFilePath("docs/CLAUDE.md")
 private const val RETRY_HEADING = "To try again, run:\n"
 private const val RETRY_AFTER_REPAIR_HEADING =
-    "Fix .loadout.json first, because until then Loadout keeps only the files that it already manages. Then run:\n"
+    "Fix .loadout.json first. Otherwise, the retry will only update files Loadout already manages. Then run:\n"
 
 private data class StoppedCase(
     val description: String,
@@ -243,7 +243,7 @@ private val stoppedCases =
             outputFilesSource = unknownRepositoryList(OutputFilesSubstitute.ManagedFiles),
             expectedReport =
             """
-            Until .loadout.json is fixed, Loadout keeps the output files that it already manages.
+            Until .loadout.json is fixed, Loadout will keep managing the same output files.
             Could not write CLAUDE.md: The disk is full
             """.trimIndent(),
             expectedRetryCommand = "loadout use team --adopt CLAUDE.md",

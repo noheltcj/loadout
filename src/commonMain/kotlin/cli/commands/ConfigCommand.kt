@@ -61,12 +61,11 @@ class ConfigCommand(
     var reportedSettingsWarnings: Set<SettingsWarningGroup> = emptySet()
         private set
 
-    override fun help(context: Context): String =
-        "View or change this repository's Loadout settings, or your own with --user"
+    override fun help(context: Context): String = "View or change repository settings. Use --user for personal settings"
 
     private val user by option("--user")
         .flag(default = false)
-        .help("View or change your own settings, which apply in every repository, instead of the repository's")
+        .help("Apply this command to your personal settings across all repositories")
 
     private val defaultLoadoutName by option(DEFAULT_LOADOUT_OPTION)
         .help("Set the repository default loadout used by auto-sync hooks")
@@ -76,13 +75,13 @@ class ConfigCommand(
         .help("Clear the repository default loadout so auto-sync follows the active loadout")
 
     private val fragmentsHome by option(FRAGMENTS_HOME_OPTION)
-        .help("Set the repository-relative directory used for copied fragments")
+        .help("Choose where to save copied fragments, relative to the repository root")
 
     private val trustedFragmentSourceHost by option(TRUST_FRAGMENT_HOST_OPTION)
         .help("Allow fragment copies from this exact HTTPS hostname")
 
     private val untrustedFragmentSourceHost by option(UNTRUST_FRAGMENT_HOST_OPTION)
-        .help("Remove an HTTPS hostname from the fragment copy allowlist")
+        .help("Stop trusting this host for fragment copies")
 
     private val maximumFragmentCopyBytes by option(MAXIMUM_FRAGMENT_BYTES_OPTION)
         .int()
@@ -93,13 +92,13 @@ class ConfigCommand(
     private val outputFiles by option("--output-files")
         .convert { value -> value.split(',').map(String::trim).filter(String::isNotEmpty) }
         .help(
-            "Set the comma-separated files to generate, such as " +
+            "List the files to generate, separated by commas. For example, " +
                 "CLAUDE.md,AGENTS.md,GEMINI.md,.github/copilot-instructions.md"
         )
 
     private val unsetOutputFiles by option("--unset-output-files")
         .flag(default = false)
-        .help("Remove the output files setting so the next layer applies: the repository's, then the built-in default")
+        .help("Clear this list to use the repository's list or the built-in defaults")
 
     override fun run() {
         if (user) {
@@ -130,7 +129,7 @@ class ConfigCommand(
             )
 
         if (requestedUpdates.size > 1) {
-            fail("Change one repository setting per invocation.")
+            fail("Change one repository setting at a time.")
         }
 
         val requestedUpdate = requestedUpdates.singleOrNull()
@@ -175,7 +174,7 @@ class ConfigCommand(
     }
 
     private fun runForUser() {
-        repositoryOnlyOptions().firstOrNull()?.let { option -> fail("$option is a repository setting; remove --user.") }
+        repositoryOnlyOptions().firstOrNull()?.let { option -> fail("$option is a repo setting. Omit --user.") }
 
         if (outputFiles?.isEmpty() == true) {
             fail(
@@ -191,7 +190,7 @@ class ConfigCommand(
             )
 
         if (requestedUpdates.size > 1) {
-            fail("Change one user setting per invocation.")
+            fail("Change one user setting at a time.")
         }
 
         val requestedUpdate = requestedUpdates.singleOrNull()
@@ -202,7 +201,7 @@ class ConfigCommand(
                 echoUserSettings(userSettings)
                 reportedSettingsWarnings = setOf(SettingsWarningGroup.GeneralUserSettings)
                 if (requestedUpdate != null) {
-                    echo("Repositories apply this on their next sync.")
+                    echo("Sync each repository to apply this change.")
                 }
             },
             onError = ::fail,
@@ -289,8 +288,8 @@ private fun OutputFilesSource.Fallback.describeFallback(): String =
         OutputFilesSubstitute.ManagedFiles -> "already managed by Loadout"
         is OutputFilesSubstitute.ValidEntries ->
             when (substitute.listedIn) {
-                SettingsLayer.Repository -> "the valid part of the repository setting"
-                SettingsLayer.User -> "the valid part of your user setting"
+                SettingsLayer.Repository -> "valid entries in the repository settings"
+                SettingsLayer.User -> "valid entries in your user settings"
             }
 
         OutputFilesSubstitute.RepositorySetting -> "repository setting"

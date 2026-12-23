@@ -172,7 +172,7 @@ class ConfigE2eSpec : E2eBehaviorSuite({
                 )
 
                 then("it rejects the conflicting request") {
-                    execution.result.shouldContainInOutput("Change one repository setting per invocation.")
+                    execution.result.shouldContainInOutput("Change one repository setting at a time.")
                 }
 
                 then("it exits with result 1") {

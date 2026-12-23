@@ -29,8 +29,8 @@ data class BackUpOutputFilesInput(
 )
 
 /**
- * Also copies an unreadable local state, because the next save replaces it.
- * The `.backup` suffix keeps agents that discover instruction files in subdirectories from reading backups.
+ * Back up unreadable local state too. The next save will overwrite it.
+ * The `.backup` suffix keeps agents from picking up old instructions when they scan subdirectories.
  */
 class BackUpOutputFilesUseCase(
     private val fileQueryRepository: FileQueryRepository,

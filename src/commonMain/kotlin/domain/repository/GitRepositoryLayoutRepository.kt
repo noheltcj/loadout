@@ -9,7 +9,7 @@ interface GitRepositoryLayoutRepository {
     fun resolveLayout(): Result<GitRepositoryLayout, LoadoutError>
 
     /**
-     * A locked worktree is live even when its directory is missing, because it can be on a drive that is not mounted.
+     * Treat locked worktrees as live even if the directory is missing. The drive may be unmounted.
      */
     fun isWorktreeLive(
         layout: GitRepositoryLayout.Worktree,

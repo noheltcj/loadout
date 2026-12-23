@@ -4,7 +4,7 @@ import domain.entity.error.LoadoutError
 import domain.policy.OutputFilePath
 
 data class LocalLoadoutState(
-    /** Null when no loadout is active. The managed outputs outlive the selection. */
+    /** Even when this is null, we may still manage files from an earlier activation. */
     val activeLoadoutName: String?,
     /** The digest of the content Loadout last wrote to each path. */
     val managedOutputs: Map<OutputFilePath, ContentDigest>,
@@ -16,7 +16,7 @@ sealed interface LocalLoadoutStateReading {
     data class Unreadable(val error: LoadoutError.UnreadableLocalState) : LocalLoadoutStateReading
 }
 
-/** Empty when the state is unreadable, because it is then no evidence of ownership. */
+/** If we can't read the state, we can't safely assume we own any files. */
 val LocalLoadoutStateReading.managedOutputs: Map<OutputFilePath, ContentDigest>
     get() =
         when (this) {

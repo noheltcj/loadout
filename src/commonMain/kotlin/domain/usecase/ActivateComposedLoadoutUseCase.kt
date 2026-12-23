@@ -37,14 +37,14 @@ sealed interface LoadoutActivation {
         override val plan: OutputPlan.Ready,
         override val application: OutputPlanApplication.Completed,
         override val ignoreRules: ConfigureGitIgnoreRulesResult,
-        /** Leaves out every released path that was not checked. */
+        /** Only includes released paths whose Git status we checked. */
         val gitVisibility: Map<OutputFilePath, GitVisibility>,
     ) : Applied
 }
 
 /**
- * Includes a file that was written but not recorded, because the retry would stop managing it. Excludes a file that
- * holds the rendered content and has its record, because adopting it again would be rejected as already managed.
+ * Retry adoption for files we wrote but couldn't record. Otherwise they'd be left unmanaged.
+ * Skip files we already wrote and recorded. Loadout rejects a second attempt to adopt them.
  */
 val LoadoutActivation.Stopped.pathsToAdoptOnRetry: List<OutputFilePath>
     get() =
@@ -55,8 +55,8 @@ val LoadoutActivation.Stopped.pathsToAdoptOnRetry: List<OutputFilePath>
         }
 
 /**
- * Not null when the output file list is unknown and the first activation stopped after it recorded only some files. The
- * next command would then keep only those, so the settings of this layer must be repaired before the retry.
+ * If settings are broken and the first activation only recorded some files, a retry would skip the rest.
+ * Fix the settings first so the retry uses the full list.
  */
 val LoadoutActivation.Stopped.layerToRepairBeforeRetry: SettingsLayer?
     get() {

@@ -35,7 +35,7 @@ data class OutputChanges(
     val removedFiles: List<OutputFilePath>,
 )
 
-/** A file that is no longer requested and could not be removed. Its record stays for the next attempt. */
+/** Keep the record for a file we couldn't delete so the next sync can try again. */
 data class PendingCleanup(
     val path: OutputFilePath,
     val error: LoadoutError,
@@ -53,7 +53,7 @@ sealed interface OutputPlanApplication {
         val failure: PreparationFailure,
     ) : Incomplete
 
-    /** Stopped before any removal. The retry reports releases, because their records are still saved. */
+    /** Stopped before cleanup. The old records are still on disk, so the retry will report any releases. */
     data class Interrupted(
         override val localState: LocalLoadoutStateReading,
         val backups: List<CompletedBackup>,
@@ -61,7 +61,7 @@ sealed interface OutputPlanApplication {
         val failure: ChangeFailure,
     ) : Incomplete
 
-    /** The new selection and the releases are saved, and the removed files still have records. */
+    /** The new selection and releases were saved, but the records still include files we deleted. */
     data class RemovalsNotRecorded(
         override val localState: LocalLoadoutStateReading.Readable,
         val changes: OutputChanges,
@@ -105,7 +105,7 @@ sealed interface ChangeFailure {
         val error: LoadoutError,
     ) : ChangeFailure
 
-    /** The file at [path] holds the generated content, but the record of it could not be saved. */
+    /** Wrote [path] but couldn't save its record. */
     data class RecordNotSaved(
         val path: OutputFilePath,
         val error: LoadoutError,

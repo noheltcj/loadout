@@ -70,13 +70,13 @@ private const val INVALID_OUTPUT_FILE_WARNING =
 private const val UNREADABLE_SETTINGS_WARNING =
     "Warning: Could not read .loadout.json, so Loadout ignored it. "
 private const val KEEPS_FILES_UNTIL_REPOSITORY_REPAIR =
-    "Until .loadout.json is fixed, Loadout keeps the output files that it already manages.\n"
+    "Until .loadout.json is fixed, Loadout will keep managing the same output files.\n"
 private const val KEEPS_FILES_UNTIL_USER_REPAIR =
-    "Until your user settings are fixed, Loadout keeps the output files that it already manages.\n"
+    "Until your user settings are fixed, Loadout will keep managing the same output files.\n"
 private const val ADOPT_AFTER_REPOSITORY_REPAIR =
-    "Fix .loadout.json before you adopt files, because it can name the output files.\n"
+    "Fix .loadout.json so Loadout can check which files you can adopt.\n"
 private const val ADOPT_AFTER_USER_REPAIR =
-    "Fix your user settings before you adopt files, because they can name the output files.\n"
+    "Fix your user settings so Loadout can check which files you can adopt.\n"
 
 private data class RepositoryModeCase(
     val description: String,
@@ -321,7 +321,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                                 val editWasUndoneAndSettingsRepaired: ScenarioSeed =
                                     notesWereEdited.andThen {
                                         givenConflictBlocked("sync")
-                                        // Every output file holds the same content, so the guide restores NOTES.md.
+                                        // All outputs are identical. Use the guide to restore NOTES.md.
                                         writeWorkspaceFile(NOTES_FILE_PATH, requireWorkspaceFile(GUIDE_FILE_PATH))
                                         givenRepositorySettingsWereRepaired(NOTES_FILE_PATH, GUIDE_FILE_PATH)
                                     }
@@ -451,7 +451,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                     action("loadout sync is run with --adopt AGENTS.md") {
                         val execution by memoizedAction("sync", "--adopt", agentsFilePath, seed = userListsClaudeFile)
 
-                        then("it does not say that the repository settings can name the output files") {
+                        then("it does not ask for a repository settings fix before adoption") {
                             execution.result.stderr shouldNotContain ADOPT_AFTER_REPOSITORY_REPAIR
                         }
                     }
@@ -945,7 +945,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
 
                         then("it reports the remaining entry as part of the user's list") {
                             execution.result.shouldContainInStdout(
-                                "Output files: CLAUDE.md (the valid part of your user setting)\n"
+                                "Output files: CLAUDE.md (valid entries in your user settings)\n"
                             )
                         }
                     }
@@ -974,8 +974,8 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                             then("it says to repair the settings before the retry") {
                                 execution.result.stderr shouldEndWith
                                     "Files already written: CLAUDE.md\n" +
-                                    "Fix ${invalidList.settingsToFix} first, because until then Loadout keeps only " +
-                                    "the files that it already manages. Then run:\n" +
+                                    "Fix ${invalidList.settingsToFix} first. Otherwise, the retry will " +
+                                    "only update files Loadout already manages. Then run:\n" +
                                     "  $commandLine\n"
                             }
 
@@ -1055,7 +1055,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
 
                         then("it reports the valid entry as part of the user's list") {
                             execution.result.shouldContainInStdout(
-                                "Output files: docs/guide.md (the valid part of your user setting)\n"
+                                "Output files: docs/guide.md (valid entries in your user settings)\n"
                             )
                         }
                     }
@@ -1081,7 +1081,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
 
                     then("it reports the valid entry as part of an invalid list") {
                         execution.result.shouldContainInStdout(
-                            "Output files: docs/guide.md (the valid part of the repository setting)\n"
+                            "Output files: docs/guide.md (valid entries in the repository settings)\n"
                         )
                     }
                 }

@@ -4,7 +4,7 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
 interface FileLock {
-    /** Creates the file at [path] when it is missing. Fails without running [block] when the lock stays taken. */
+    /** Creates [path] if needed. If the lock is still held, fails without running [block]. */
     fun <T> whileHolding(
         path: String,
         block: () -> Result<T, LoadoutError>,

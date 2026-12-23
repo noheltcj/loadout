@@ -93,7 +93,6 @@ class PlanOutputChangesUseCase(
                 )
             }
 
-    /** Finds the same file under a spelling that differs only by case, as macOS and Windows allow. */
     private fun findAlias(
         path: OutputFilePath,
         candidates: Collection<OutputFilePath>,

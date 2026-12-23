@@ -63,7 +63,7 @@ class UpdateRepositorySettingsUseCase(
             }
         }
 
-    /** The default that stands in for an invalid fragments home can rule out output files that the new home allows. */
+    /** Recheck paths against the new directory. The fallback directory may have excluded valid output files. */
     private fun repairForUpdate(
         currentRepair: RepositorySettingsRepair,
         input: RepositorySettingsUpdateInput,
@@ -167,7 +167,6 @@ private fun RepositorySettingsUpdateInput.replacesValueOf(warning: RepositorySet
         -> false
     }
 
-/** The saved file no longer holds what the read ignored. */
 private fun RepositorySettingsRepairWarning.afterSave(): RepositorySettingsRepairWarning =
     when (this) {
         is RepositorySettingsRepairWarning.UnreadableSettingsIgnored ->

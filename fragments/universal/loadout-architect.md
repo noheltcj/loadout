@@ -10,12 +10,12 @@ Use these commands to manage repo loadouts:
 - `loadout use <name>` activates a loadout
 - `loadout create <name> --desc "Description"` creates a loadout
 - `loadout remove <name>` removes a loadout
-- `loadout fragment copy <source> [destination]` copies a local or trusted remote fragment into the configured home
-- `loadout fragment link <fragment-path> --to <loadout>` links a fragment into a loadout
-- `loadout fragment unlink <fragment-path> --from <loadout>` unlinks a fragment from a loadout
+- `loadout fragment copy <source> [destination]` copies a local or trusted remote file into the fragments directory
+- `loadout fragment link <fragment-path> --to <loadout>` adds a fragment to a loadout
+- `loadout fragment unlink <fragment-path> --from <loadout>` removes a fragment from a loadout
 - `loadout sync` recomposes generated markdown after fragment changes
-- `loadout config --output-files <files>` chooses the comma-separated agent files the repository generates
-- `loadout config --user --output-files <files>` chooses your own agent files, which override the repository's
+- `loadout config --output-files <files>` sets the repository's default output files as a comma-separated list
+- `loadout config --user --output-files <files>` overrides repository defaults with your own list of output files
 
 ### Canonical Fragment Taxonomy
 

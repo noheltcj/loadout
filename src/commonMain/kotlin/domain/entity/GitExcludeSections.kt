@@ -1,6 +1,5 @@
 package domain.entity
 
-/** Every worktree shares the exclude file, so each worktree lists the paths that only it knows in its own section. */
 data class GitExcludeSections(
     val repositorySection: RepositoryExcludeSection,
     val worktreeSections: Map<GitWorktree, WorktreeExcludeSection>,
@@ -8,7 +7,7 @@ data class GitExcludeSections(
 
 data class WorktreeExcludeSection(
     val outputFilePatterns: List<String>,
-    /** Holds earlier fragments homes too, because loadouts can still link files there. */
+    /** Keep previous directories here too. Loadouts may still reference fragments in them. */
     val fragmentsDirectoryPatterns: List<String>,
 )
 

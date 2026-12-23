@@ -9,7 +9,7 @@ import domain.policy.normalizePathLexically
 import domain.repository.FileQueryRepository
 import domain.repository.LoadoutRepository
 
-/** A missing fragment matches only by its normalized path, so one spelled through a symbolic link is not found. */
+/** For missing fragments, we can only compare normalized paths. We can't resolve symlink aliases. */
 class FindLinkedFragmentSourcesUseCase(
     private val loadoutRepository: LoadoutRepository,
     private val fileQueryRepository: FileQueryRepository,

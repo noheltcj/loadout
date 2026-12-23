@@ -16,7 +16,7 @@ data class PrepareLoadoutActivationInput(
 )
 
 data class ActivationContext(
-    /** Repaired on read; the repair is not written back. */
+    /** Repairs apply in memory only. */
     val repositorySettings: RepositorySettingsRepair,
     val outputFiles: OutputFilesResolution,
 )
@@ -36,7 +36,7 @@ data class PreparedLoadoutActivation(
     val plan: OutputPlan,
 )
 
-/** Changes nothing. Status and activation share it, so status reports what the next activation does. */
+/** Status previews the same plan that activation applies. Building the plan never changes files. */
 class PrepareLoadoutActivationUseCase(
     private val resolveOutputFiles: ResolveOutputFilesUseCase,
     private val localLoadoutStateRepository: LocalLoadoutStateRepository,

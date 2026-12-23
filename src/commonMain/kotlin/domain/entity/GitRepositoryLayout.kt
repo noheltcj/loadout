@@ -1,13 +1,13 @@
 package domain.entity
 
 /**
- * Every worktree of a repository shares one common directory. Domain code treats it as an opaque location that the Git
- * repositories resolve Git's own files against.
+ * All worktrees in a clone share Git's common directory. Only the Git adapters need to know
+ * how to find files inside it.
  */
 sealed interface GitRepositoryLayout {
     data object NotARepository : GitRepositoryLayout
 
-    /** The workspace is the directory [prefix] of a worktree rather than its root. */
+    /** [prefix] is the workspace path relative to the worktree root. */
     data class NestedWorkspace(val prefix: String) : GitRepositoryLayout
 
     sealed interface Worktree : GitRepositoryLayout {

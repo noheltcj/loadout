@@ -34,9 +34,9 @@ private data class OutputToManage(
 )
 
 /**
- * Backs up every adopted file before writing any output. Saves the local state after each write, so a crash leaves at
- * most one file without a record. Removes dropped files only after the new selection is saved, so a failed removal
- * never brings the previous loadout back.
+ * Back up all adopted files before writing any output. Save state after each write so a crash leaves at most
+ * one file without a record. Save the new selection before cleanup so a failed deletion can't bring back
+ * the previous loadout.
  */
 class ApplyOutputPlanUseCase(
     private val backUpOutputFiles: BackUpOutputFilesUseCase,
@@ -57,7 +57,7 @@ class ApplyOutputPlanUseCase(
             )
     }
 
-    /** Saves the state unchanged, because the likeliest reason a later save would fail also stops this one. */
+    /** Try saving the current state first to catch write errors before changing any output files. */
     private fun checkLocalStateCanBeSaved(plan: OutputPlan.Ready): Result<Unit, PreparationFailure> =
         when (val localState = plan.localState) {
             is LocalLoadoutStateReading.Unreadable -> Result.Success(Unit)

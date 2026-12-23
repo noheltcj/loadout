@@ -30,11 +30,10 @@ private fun LoadoutError.remediation(): String? =
         is LoadoutError.AdoptionsRejected ->
             when (layerToRepair) {
                 SettingsLayer.Repository ->
-                    "Fix ${Constants.REPOSITORY_SETTINGS_FILE} before you adopt files, " +
-                        "because it can name the output files."
+                    "Fix ${Constants.REPOSITORY_SETTINGS_FILE} so Loadout can check which files you can adopt."
 
                 SettingsLayer.User ->
-                    "Fix your user settings before you adopt files, because they can name the output files."
+                    "Fix your user settings so Loadout can check which files you can adopt."
 
                 null -> null
             }

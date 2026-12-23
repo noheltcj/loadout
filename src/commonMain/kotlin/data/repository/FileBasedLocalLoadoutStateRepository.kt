@@ -16,7 +16,7 @@ import domain.repository.FileQueryRepository
 import domain.repository.LocalLoadoutStateRepository
 import kotlinx.serialization.Serializable
 
-/** Neither property has a default, so a file with another shape is unreadable instead of empty. */
+/** Require both fields so an unexpected JSON structure can't pass for empty state. */
 @Serializable
 private data class LocalLoadoutStateRecord(
     val activeLoadoutName: String?,
@@ -65,7 +65,7 @@ class FileBasedLocalLoadoutStateRepository(
             .flatMap { content -> serializer.deserialize(content, LocalLoadoutStateRecord.serializer()) }
             .flatMap(::toState)
 
-    /** Settings changes must not strand a managed file, so the configured fragments home is not checked. */
+    /** Keep existing records valid even if the user moves the fragments directory. */
     private fun toState(record: LocalLoadoutStateRecord): Result<LocalLoadoutState, Throwable?> =
         record.managedOutputs.entries
             .mapResults { (path, digest) ->

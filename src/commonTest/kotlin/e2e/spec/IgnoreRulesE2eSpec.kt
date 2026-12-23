@@ -414,7 +414,7 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                         then("it says that Git may show the configured fragments directory") {
                             execution.result.shouldContainInStderr(
                                 "Fix .loadout.json and run 'loadout init --mode local' again. Until then, " +
-                                    "Git may show the fragments directory that the file names.\n"
+                                    "Git may list your fragments as untracked files.\n"
                             )
                         }
                     }

@@ -10,7 +10,7 @@ internal const val OUTPUT_FILES_FIELD = "output-files"
 /** A directory in a main worktree, and a file in a linked worktree or submodule. */
 internal const val GIT_ENTRY = ".git"
 
-/** Leaves out the fragments home, which only each repository's settings know, so callers that have it add it. */
+/** Callers with repository settings also need to reserve the configured fragments directory. */
 internal fun reservedOutputDirectories(loadoutFileLocations: LoadoutFileLocations): List<String> =
     listOf(
         GIT_ENTRY,
@@ -19,7 +19,10 @@ internal fun reservedOutputDirectories(loadoutFileLocations: LoadoutFileLocation
         loadoutFileLocations.backupsDirectory,
     )
 
-/** Only types each entry: the list must already have passed a validating or repairing settings read. */
+/**
+ * Only checks each path's syntax. Pass a list that [validateOutputFileList] or [repairOutputFileList]
+ * has already checked for reserved directories and collisions.
+ */
 fun validateOutputFilePaths(outputFiles: List<String>): Result<List<OutputFilePath>, LoadoutError> =
     outputFiles.mapResults { outputFile -> validateOutputFilePath(outputFile, OUTPUT_FILES_FIELD) }
 
@@ -50,8 +53,8 @@ internal data class OutputFileRejection(
 )
 
 /**
- * Entries are compared case-insensitively because macOS and Windows treat paths that differ only by case as one file,
- * so removing one of them would delete the other. The first of two colliding entries is kept.
+ * Keep the first entry when paths collide. On a case-insensitive filesystem, deleting `Agents.md`
+ * would also delete `AGENTS.md`.
  */
 internal fun repairOutputFileList(
     outputFiles: List<String>,
@@ -110,10 +113,9 @@ private fun describeCollision(
     accepted: OutputFilePath,
 ): String =
     if (candidate.value.equals(accepted.value, ignoreCase = true)) {
-        "'$outputFile' and '${accepted.value}' differ only by case, so macOS and Windows treat them as one file"
+        "'$outputFile' and '${accepted.value}' differ only by case. Choose distinct names for both files"
     } else {
-        "'$outputFile' and '${accepted.value}' cannot both be output files, because one is a directory in the " +
-            "other's path"
+        "'$outputFile' and '${accepted.value}' cannot both be output files. One would have to be a directory"
     }
 
 private fun OutputFilesRepair.rejecting(

@@ -30,8 +30,8 @@ internal fun GitCommandRunner.requireOutput(
 }
 
 /**
- * Git reports a damaged repository and a missing one with the same message and status, so only the absence of a `.git`
- * entry in the working directory and all its ancestors means there is no repository.
+ * Git can report the same error and exit status for a damaged repository and a missing one.
+ * Check for `.git` in the working directory and its parents before assuming we're outside a repository.
  */
 internal fun FileQueryRepository.workingDirectoryIsInGitRepository(): Boolean =
     canonicalPath(".").fold(

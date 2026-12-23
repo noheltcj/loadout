@@ -49,7 +49,7 @@ fun E2eScenario.givenLocalGitHookWasRemoved(registrationName: String) {
     requireSetupGit("config", "--local", "--remove-section", "hook.$registrationName")
 }
 
-/** Leaves the command alone, as an interrupted registration does. */
+/** Simulate a registration interrupted after Git saved the command. */
 fun E2eScenario.givenLocalGitHookHasNoEvent(registrationName: String) {
     requireSetupGit("config", "--local", "--unset-all", "hook.$registrationName.event")
 }
@@ -71,7 +71,7 @@ fun E2eScenario.givenInitCouldNotRegisterGitHooks(vararg command: String) {
     }
 }
 
-/** Commits the loadout, so that a checkout can only restore the output file through a sync. */
+/** Commit only the loadout. If the output file reappears after checkout, sync must have generated it. */
 fun E2eScenario.givenOutputFileIsMissingAfterCommit(path: String = claudeFilePath) {
     commitAllFiles("initialize loadout")
     deleteWorkspaceFile(path)
@@ -87,7 +87,7 @@ fun E2eScenario.givenLoadoutBinaryIsOnlyOnThePath() {
     useLoadoutBinaryOnPathInHooks(homePath(directory))
 }
 
-/** The name differs from `loadout`, so that hooks cannot reach one installed on this machine. */
+/** Use a different name so the hook can't pick up an installed copy of `loadout`. */
 fun E2eScenario.givenLoadoutBinaryIsOnlyInHomeLocalBin() {
     val name = "loadout-under-test"
     givenLoadoutBinaryIsInstalledInHome(".local/bin/$name")

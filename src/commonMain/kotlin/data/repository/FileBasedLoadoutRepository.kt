@@ -68,7 +68,7 @@ class FileBasedLoadoutRepository(
 
     override fun exists(name: String): Boolean = fileQueryRepository.fileExists(getLoadoutFilePath(name))
 
-    // A case-insensitive file system also opens 'alpha.json' as 'Alpha.json', so the spelling comes from the listing.
+    // Check the directory listing. On a case-insensitive filesystem, opening 'Alpha.json' can find 'alpha.json'.
     private fun findFileNamedExactly(name: String): Result<String?, LoadoutError> {
         val filePath = getLoadoutFilePath(name)
 
@@ -92,7 +92,7 @@ class FileBasedLoadoutRepository(
                     .mapError { LoadoutError.FileSystemError("Failed to parse loadout $filePath: ${it.message}", it) }
             }.flatMap { loadout -> requireNameOfFile(loadout, filePath) }
 
-    // Loadout prints names in commands to run, and other people can commit these files.
+    // Validate names from committed files before including them in suggested shell commands.
     private fun requireNameOfFile(
         loadout: Loadout,
         filePath: String,

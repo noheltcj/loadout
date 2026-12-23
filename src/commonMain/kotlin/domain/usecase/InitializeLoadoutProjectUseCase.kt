@@ -74,7 +74,7 @@ sealed interface InitializeLoadoutProjectResult {
         val hooks: GitHookSetup,
     ) : InitializeLoadoutProjectResult
 
-    /** Loadouts exist, and nothing says which one to activate. */
+    /** Several loadouts exist, but there's no active loadout or valid default. */
     data class NoSelection(
         val context: ActivationContext,
         val localState: LocalLoadoutStateReading,
@@ -171,7 +171,7 @@ class InitializeLoadoutProjectUseCase(
         }
     }
 
-    /** [save] runs only when no conflict blocks the plan, and calls its argument to change the output files. */
+    /** Call [save] only after checking for conflicts. It calls `finish` to write the output files. */
     private fun activate(
         input: InitializeLoadoutProjectInput,
         repositorySettings: RepositorySettingsRepair,
@@ -275,7 +275,6 @@ private val LocalLoadoutStateReading.activeLoadoutName: String?
 
 private fun List<Loadout>.named(name: String?): Loadout? = find { loadout -> loadout.name == name }
 
-/** A configured default that still resolves is the user's choice, so `init` never replaces it. */
 private fun repositoryDefaultOutcome(
     mode: RepositoryMode,
     repositorySettings: RepositorySettingsRepair,

@@ -5,6 +5,6 @@ import domain.policy.OutputFilePath
 sealed interface GitTracking {
     data object OutsideRepository : GitTracking
 
-    /** Holds only tracked paths. The values use Git's spelling, which can differ by case. */
+    /** Maps tracked paths to their exact capitalization in Git's index. */
     data class InsideRepository(val trackedPaths: Map<OutputFilePath, String>) : GitTracking
 }

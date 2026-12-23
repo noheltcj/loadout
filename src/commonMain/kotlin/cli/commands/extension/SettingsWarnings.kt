@@ -72,7 +72,7 @@ fun CliktCommand.echoOutputFilesWarnings(
             when (source.layerToRepair) {
                 SettingsLayer.Repository -> "Until ${Constants.REPOSITORY_SETTINGS_FILE} is fixed, "
                 SettingsLayer.User -> "Until your user settings are fixed, "
-            } + "Loadout keeps the output files that it already manages.",
+            } + "Loadout will keep managing the same output files.",
             err = true,
         )
     }
@@ -107,7 +107,7 @@ private fun LoadoutError.RepairableRepositorySettingsError.causeDetail(): String
 private fun LoadoutError.UnreadableUserSettings.causeDetail(): String =
     cause?.message?.let { message -> " ${message.withoutJsonContent()}" }.orEmpty()
 
-/** The JSON parser quotes the content of the file on later lines. */
+/** Later lines of the parser error can expose the contents of the settings file. */
 private fun String.withoutJsonContent(): String = lineSequence().first()
 
 val UserSettingsLocation.displayPath: String

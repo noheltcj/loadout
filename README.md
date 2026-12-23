@@ -23,7 +23,9 @@ Most teams manage their AI agent prompts by hand as one monolithic `CLAUDE.md` o
 
 ## The Fix
 
-Loadout lets you write prompt guidance once as Markdown fragments, then compose them into loadouts. Loadouts are named profiles that produce the agent files your tools already read: `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md` by default, or [the files you choose](#output-files).
+Write your instructions once as small Markdown files called *fragments*. Group the fragments you need for a task
+into a named *loadout*. Loadout writes the result to the files your agents already read, such as `CLAUDE.md`,
+`AGENTS.md`, and `GEMINI.md`. You can also [choose your own output files](#output-files).
 
 ```
 fragments/
@@ -91,29 +93,28 @@ cd loadout
 loadout init
 
 # In a new project, shared mode (the default) gives you:
-#   - An empty, active "default" loadout, set as the repository default
+#   - An empty "default" loadout, active in this clone and set as the repository default
 #   - Generated CLAUDE.md, AGENTS.md, and GEMINI.md
 #   - Post-checkout and post-merge scripts in .githooks/loadout/
-#   - Git hooks that run those scripts, registered in this clone (Git 2.54 or later)
+#   - Git hooks registered in this clone (Git 2.54 or later)
 #   - Ignore rules for the output files in .git/info/exclude (.gitignore is untouched)
 ```
 
 Commit `.loadout.json`, `.loadouts/`, `.githooks/loadout/`, and your fragments. Teammates run `loadout init` once in
 their own clones. On older versions of Git, see [Auto-Sync with Git Hooks](#auto-sync-with-git-hooks).
 
-In a repository that already has loadouts, `loadout init` activates the one you were using, or else the repository
-default, or else the only loadout. If none of those applies, it generates no output files and prints the commands for
-choosing one.
+If you already have loadouts, `loadout init` tries your active loadout first, then the repository default.
+If neither is available, it checks how many loadouts you have. It uses a single loadout automatically.
+If you have several, it leaves the output files alone and shows you how to choose one.
 
-Already have a hand-written `CLAUDE.md` or `AGENTS.md`? If Git tracks it, `loadout init` leaves it alone. Otherwise
-`loadout init` stops before changing anything and prints the command that backs the file up and replaces it. See
+Already have a hand-written `CLAUDE.md` or `AGENTS.md`? Loadout skips files Git tracks. For an untracked file,
+`loadout init` stops and prints the `--adopt` command to back it up before replacing it. See
 [Output Files](#output-files) and [Conflicts and Backups](#conflicts-and-backups).
 
-To add guidance, copy fragments from a local Markdown file or a trusted raw HTTPS URL, review them, and link them
-explicitly:
+You can copy a fragment from a local Markdown file or a raw HTTPS URL. Read the file before linking it to a loadout.
 
 ```bash
-# Remote hosts are denied until the repository trusts them.
+# Trust the host before copying a remote fragment.
 loadout config --trust-fragment-host raw.githubusercontent.com
 
 loadout fragment copy \
@@ -159,11 +160,11 @@ loadout remove <name>
 # View the repository settings
 loadout config
 
-# Set or clear the repository default loadout, which the Git hooks use
+# Set or clear the default loadout for Git hooks
 loadout config --default-loadout <name>
 loadout config --unset-default-loadout
 
-# Set the fragments home and the hosts that fragments may be copied from
+# Choose where to save copied fragments and which hosts to trust
 loadout config --fragments-home <repository-relative-directory>
 loadout config --trust-fragment-host <exact-hostname>
 loadout config --untrust-fragment-host <exact-hostname>
@@ -186,8 +187,8 @@ Loadout manages three things:
 
 | Concept         | What it is                                                             |
 |-----------------|------------------------------------------------------------------------|
-| **Fragment**    | A Markdown file containing focused guidance on one concern.            |
-| **Loadout**     | A named profile that references a set of fragments.                    |
+| **Fragment**    | A Markdown file with instructions on one topic.                        |
+| **Loadout**     | A named list of fragments in the order they appear in the output.      |
 | **Output file** | A generated file your agent reads, such as `CLAUDE.md` or `AGENTS.md`. |
 
 Keep project-specific fragments in the repository under `fragments/`. To share conventions across repositories, keep
@@ -197,28 +198,28 @@ fragments in a separate version-controlled library.
 
 ```bash
 loadout init              # shared mode (default) - loadout definitions are committed
-loadout init --mode local # local mode - nothing Loadout writes is committed
+loadout init --mode local # local mode - Git ignores your Loadout setup
 ```
 
 Shared mode lets a team standardize on the same set of agent profiles. Local mode is for personal workflows where each developer curates their own.
 
-Shared mode also sets up [Git hooks](#auto-sync-with-git-hooks) that sync the output files after a branch switch or a
-merge. Local mode registers none, so run `loadout sync` yourself.
+In shared mode, [Git hooks](#auto-sync-with-git-hooks) refresh the output files when you switch branches or merge.
+Local mode doesn't install hooks, so run `loadout sync` yourself.
 
-To change modes, run `loadout init` with the mode you want. Without `--mode`, it always selects shared mode. Switching to
-local mode leaves existing hooks in place.
+To switch modes, run `loadout init` again. It defaults to shared mode unless you pass `--mode local`.
+Switching to local mode leaves existing hooks in place.
 
 ### Output Files
 
-By default, Loadout writes the same guidance to `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`. Only use Claude Code? Choose
-your own list once, and it follows you into every repository:
+By default, Loadout writes the same instructions to `CLAUDE.md`, `AGENTS.md`, and `GEMINI.md`. If you only use
+Claude Code, you can set that preference once for all your repositories.
 
 ```bash
 loadout config --user --output-files CLAUDE.md
 loadout sync
 ```
 
-A repository can set a default for contributors who have not chosen:
+You can also set a repository default for teammates who haven't set their own preference.
 
 ```bash
 loadout config --output-files CLAUDE.md,.github/copilot-instructions.md
@@ -227,16 +228,16 @@ loadout config --output-files CLAUDE.md,.github/copilot-instructions.md
 loadout config --unset-output-files
 ```
 
-Your list wins over the repository's, which wins over the built-in default. A list replaces the one below it; lists never
-merge. `loadout config` shows which list applies and why:
+Loadout uses the first list it finds, starting with your personal settings, then the repository settings, then
+the built-in defaults. It never merges lists. Run `loadout config` to see which list applies.
 
 ```text
 Output files: CLAUDE.md (your user setting; overrides the repository setting CLAUDE.md, .github/copilot-instructions.md)
 ```
 
-Loadout never changes or deletes a file that Git tracks. It prints `Skipped CLAUDE.md because Git tracks it.` and
-generates the rest. To hand a committed file over to Loadout, stop tracking it,
-[adopt it](#conflicts-and-backups), and commit the removal:
+Loadout skips output files that Git tracks and generates the rest. If you see
+`Skipped CLAUDE.md because Git tracks it.` and want Loadout to manage that file, stop tracking it,
+[adopt it](#conflicts-and-backups), and commit the removal.
 
 ```bash
 git rm --cached CLAUDE.md
@@ -244,50 +245,48 @@ loadout sync --adopt CLAUDE.md
 git commit -m "Let Loadout generate CLAUDE.md"
 ```
 
-Pulling that commit deletes the file in your teammates' clones. The Loadout hooks generate it again; a clone without them
-needs `loadout init`.
+When teammates pull that commit, Git removes the file from their working copies. The Loadout hooks regenerate it.
+Anyone without hooks can run `loadout init`.
 
-Entries in a list must follow these rules:
+Use Markdown paths relative to the repository root. Loadout creates missing directories such as `.github/`.
 
-- Entries are Markdown files, relative to the repository root. Loadout creates missing directories such as `.github/`.
-- Entries cannot be inside `.git/`, `.githooks/`, `.loadouts/`, `.loadout-backups/`, or the fragments home. A repository
-  list cannot name a fragment that a loadout uses.
-- Two entries cannot differ only by case, because macOS and Windows treat them as one file.
+- Keep output files outside `.git/`, `.githooks/`, `.loadouts/`, `.loadout-backups/`, and your fragments directory.
+- The repository's list can't include a fragment that a loadout uses.
+- Choose names that differ by more than capitalization. On a case-insensitive filesystem, `AGENTS.md` and
+  `Agents.md` refer to the same file.
 
-When a file drops out of the list, the next sync deletes it. If someone edited the file, Loadout keeps it, stops managing
-it, and tells you whether Git still ignores it. Until you sync a change to the list, `loadout` and most other commands
-name the files that the sync will add or remove.
+When you remove a path from the list, the next sync deletes the generated file if it's unchanged. If you've edited
+it, Loadout keeps your copy, stops managing it, and tells you whether Git still ignores it. Until you sync,
+`loadout` and most other commands show which files will be added or removed.
 
 ### Settings Files
 
-`loadout config` changes the repository settings in `.loadout.json`: the default loadout, the fragments home, trusted
-fragment hosts, the fragment copy size limit, and the output files. Shared mode commits this file, so the whole team gets
-the same settings.
+Use `loadout config` to change repository settings in `.loadout.json`. These include the default loadout, output
+files, the directory for copied fragments (the *fragments home*), trusted hosts, and the copy size limit.
+In shared mode, commit this file so your team gets the same settings.
 
-`loadout config --user` changes your own settings, which hold only your output files. It works outside any repository and
-saves to `${XDG_CONFIG_HOME:-$HOME/.config}/loadout/config.json` on macOS and Linux, or
+Use `loadout config --user` to choose your own output files. It works even outside a repository. Loadout saves
+your preferences in `${XDG_CONFIG_HOME:-$HOME/.config}/loadout/config.json` on macOS and Linux, or
 `%APPDATA%\loadout\config.json` on Windows.
 
-Loadout also keeps `.loadout.local.json`, which records the active loadout and the output files it manages. It is not
-meant to be edited or committed.
+Loadout keeps track of the active loadout and the files it manages in `.loadout.local.json`. Don't edit or commit it.
 
-`loadout config` rejects invalid settings, but a hand edit can still break a file. If Loadout cannot read the file that
-sets your output files, or its list is empty or has an invalid entry, Loadout warns you and keeps the output files it
-already manages. `loadout fragment copy` refuses to run until `.loadout.json` is fixed.
+If Loadout can't tell which output files to use, it warns you and keeps managing the files it already knows about.
+`loadout fragment copy` won't run until the repository settings are valid.
 
-- If the warning says that the file could not be read, look for merge-conflict markers, another syntax error, or a value of
-  the wrong type, and fix it by hand. A `loadout config` change replaces the whole file and loses its other settings,
-  including the output file list.
-- If the warning names an invalid value, correct it by hand or with the matching `loadout config` option. Any
-  `loadout config` change also removes the invalid values from `.loadout.json`.
+- If Loadout can't read a settings file, check for merge conflicts, JSON syntax errors, or a value of the wrong
+  type. Fix the file by hand. Saving a change with `loadout config` replaces the unreadable file and loses the
+  other settings.
+- If the warning names an invalid value, fix it by hand or with the matching `loadout config` option. Saving a
+  change also removes any other invalid values.
 
-An entry in your own list can be valid in one repository and fall inside the fragments home of another. Loadout skips it
-there with a warning, and uses the repository's list if that leaves yours empty.
+A path in your personal list might fall inside the fragments directory in one repository. Loadout warns you and
+skips that path there. If that leaves your list empty, it falls back to the repository's list.
 
 ### Ignore Rules
 
-Loadout never edits `.gitignore`. Output files and runtime state belong to one clone, so Loadout keeps their ignore
-rules in that clone's `.git/info/exclude`, inside sections it manages:
+Loadout writes ignore rules for generated files and local state to `.git/info/exclude` in your clone.
+Your team's `.gitignore` stays unchanged.
 
 ```gitignore
 # >>> loadout (worktree: main) - managed by Loadout, do not edit
@@ -301,16 +300,17 @@ rules in that clone's `.git/info/exclude`, inside sections it manages:
 # <<< loadout (repository: shared mode)
 ```
 
-- Patterns are anchored to the worktree root, so a hand-written `packages/api/CLAUDE.md` stays visible to Git.
-- All worktrees of a repository share one exclude file, so each has its own section, labeled `worktrees/<name>` for a
-  linked worktree. Git applies every section to every worktree, so a file stays ignored everywhere while any worktree
-  still lists it. The next sync removes the section of a deleted worktree.
-- In local mode, the repository section also lists `/.loadout.json` and `/.loadouts/`, and each worktree's section lists
-  its own fragments home. A fragments home you have since changed stays listed until you switch to shared mode, because
-  loadouts can still link fragments there.
-- `loadout use`, `loadout sync`, and `loadout init` keep the sections current, and so does
-  `loadout config --fragments-home` in local mode. Lines outside them are left alone. If the file cannot be updated, the
-  command still writes the output files and prints a warning that says how to fix it.
+- The leading slash anchors each rule to the worktree root. For example, `/CLAUDE.md` leaves
+  `packages/api/CLAUDE.md` visible to Git.
+- Worktrees share one exclude file. Each has its own section, labeled `worktrees/<name>` for linked worktrees.
+  Git applies every section to every worktree, so a file stays ignored as long as any worktree lists it.
+  When you delete a worktree, the next sync removes its section.
+- In local mode, the repository section also lists `/.loadout.json` and `/.loadouts/`. Each worktree's section
+  includes its fragments directory. If you change that directory, the old one stays ignored until you switch to
+  shared mode. Existing loadouts may still link to fragments there.
+- `loadout use`, `loadout sync`, and `loadout init` update only Loadout's sections. In local mode,
+  `loadout config --fragments-home` updates them too. If Loadout can't update the rules, it still writes the
+  output files and explains how to fix the problem.
 - Loadout sets up ignore rules and hooks only when you run it at the root of the Git repository.
 
 Some tools, such as Prettier, read `.gitignore` but not `.git/info/exclude`. If one of them picks up the output
@@ -318,9 +318,9 @@ files, add your own `.gitignore` entries.
 
 ### Conflicts and Backups
 
-Loadout replaces a file only if it wrote that file and nobody has edited it since. If an output path holds a hand-written
-or edited file, `loadout use`, `loadout sync`, and `loadout init` change nothing, exit with status 1, and print the
-command to run next:
+Loadout checks for changes before overwriting a file. If you wrote the file yourself or edited it since the
+last sync, `loadout use`, `loadout sync`, and `loadout init` leave all output files alone, exit with status 1,
+and show you what to do next.
 
 ```text
 No output files were changed. Resolve these conflicts first:
@@ -330,8 +330,8 @@ To back it up and let Loadout replace it, run:
 You can also move it into a fragment, or change the output files with 'loadout config'.
 ```
 
-`--adopt` copies the file to `.loadout-backups/<UTC timestamp>/<path>.backup` and then replaces it. Repeat the option to
-adopt several files. For a hand-written file, Loadout also prints the commands that turn the backup into a fragment:
+`--adopt` copies the file to `.loadout-backups/<UTC timestamp>/<path>.backup` and then replaces it. Repeat `--adopt` for
+each file. For a hand-written file, Loadout also shows you how to keep the original instructions as a fragment.
 
 ```text
 Warning: Backed up CLAUDE.md to .loadout-backups/20261223T102937Z/CLAUDE.md.backup; Loadout did not generate it.
@@ -342,45 +342,43 @@ To keep its guidance, move it into a fragment and link it:
   loadout sync
 ```
 
-- `--adopt` cannot replace a directory, a symbolic link, a fragment that a loadout uses, or anything inside a symlinked
-  directory or a nested Git repository. Move it, or change the output files.
-- Loadout recognizes its own files by the digests in `.loadout.local.json`. If that file is lost, files it generated
-  earlier may need `--adopt`.
-- If a file already matches the generated content but Loadout has no record of writing it, Loadout leaves it alone and
-  prints the `--adopt` command that takes it over.
-- Every backup finishes before any output file changes. If one fails, no output file changes.
-- If a later write fails, the command exits with status 1, lists the files it already wrote, and prints the command that
-  finishes the job.
-- Git ignores `.loadout-backups/`, and Loadout never deletes anything in it.
+- `--adopt` won't replace a directory, a symbolic link, a linked fragment, or a file inside a symlinked directory
+  or nested Git repository. Move the file or choose a different output path.
+- Loadout recognizes its files by the checksums in `.loadout.local.json`. If you lose that file, you may need to
+  adopt files Loadout generated earlier.
+- If a file already matches the generated content but Loadout has no record of writing it, Loadout leaves it
+  alone and shows you how to adopt it.
+- Loadout finishes all backups before changing any output files. If a backup fails, your files stay untouched.
+- If a later write fails, the command exits with status 1, lists the files it wrote, and shows you how to finish
+  the sync.
+- Git ignores `.loadout-backups/`. Loadout never deletes your backups.
 
 ### Copying External Fragments Safely
 
-`loadout fragment copy` accepts local `.md` files and direct HTTPS Markdown documents. Remote copying uses an exact
-repository-owned hostname allowlist, disables redirects, rejects HTML and encoded responses, and limits documents to
-200,000 bytes. Projects may configure a lower limit with `loadout config --maximum-fragment-bytes <bytes>`.
+`loadout fragment copy` accepts local `.md` files and direct HTTPS links to Markdown files. For remote copies,
+the hostname must match one the repository trusts. Loadout rejects redirects, HTML, and encoded responses.
+The size limit is 200,000 bytes. You can lower it with `loadout config --maximum-fragment-bytes <bytes>`.
 
-GitHub `blob/...` links are HTML pages and are rejected. Use the corresponding `raw.githubusercontent.com` URL.
-Copied content is never linked or composed automatically: review it before adding it to a loadout, because fragment
-text becomes instructions for the agents that read the output files.
+On GitHub, use the raw file URL on `raw.githubusercontent.com`. A `blob/...` link points to an HTML page.
+
+The copy command leaves the fragment unlinked. Review it before adding it to a loadout, since your agent
+will treat the text as instructions.
 
 ### Auto-Sync with Git Hooks
 
-Git ignores the output files, so a branch switch or a merge can leave them out of date, and a new worktree starts
-without them. In shared mode, `loadout init` sets up two hooks that run `loadout sync --auto` after a branch switch,
-`git worktree add`, or a merge that completes without conflicts.
+When you switch branches or merge, Git updates your fragments but leaves ignored output files alone. A new
+worktree starts without those files. In shared mode, `loadout init` sets up two hooks that run `loadout sync --auto`
+after a branch switch, `git worktree add`, or a merge that finishes without conflicts.
 
-Neither hook runs when a rebase finishes, including `git pull --rebase`, or when you commit a merge that stopped on
-conflicts. Run `loadout sync` after those.
+Run `loadout sync` yourself after a rebase (including `git pull --rebase`) or after you resolve and commit a
+conflicted merge. Neither hook runs when you finish those operations.
 
-It writes the scripts `.githooks/loadout/post-checkout` and `.githooks/loadout/post-merge` for you to commit with your
-loadout definitions, and registers them as named hooks in the clone's Git config. It does not change `core.hooksPath` or
-any other hook script, so your own hooks and hook manager keep working.
+`loadout init` writes `.githooks/loadout/post-checkout` and `.githooks/loadout/post-merge` for you to commit.
+It registers both scripts in this clone's Git config and leaves `core.hooksPath` and your other hooks alone.
+Run `loadout init` once per clone. Linked worktrees share the same hook registrations.
 
-Git never copies its config to a clone, so run `loadout init` once in every clone. Worktrees share the config of the
-clone they belong to.
-
-Registration needs Git 2.54 or later. On older versions, `loadout init` writes the scripts, registers nothing, and prints
-the line to add to each of your own hook scripts:
+Automatic registration requires Git 2.54 or later. On older versions, `loadout init` writes the scripts and
+prints the lines to add to your own hooks.
 
 ```sh
 # post-checkout
@@ -390,31 +388,29 @@ if [ -x .githooks/loadout/post-checkout ]; then .githooks/loadout/post-checkout 
 if [ -x .githooks/loadout/post-merge ]; then .githooks/loadout/post-merge "$@" || :; fi
 ```
 
-Your hook scripts belong in the directory that `git rev-parse --git-path hooks` prints, and must be executable.
+Run `git rev-parse --git-path hooks` to find your hooks directory. Make sure both hook scripts are executable.
 
-`loadout sync --auto` uses the repository default loadout, or the active loadout when no default is set. With neither, it
-does nothing. Set the default with:
+`loadout sync --auto` uses the repository default loadout. If there's no default, it uses the active loadout.
+If neither is set, it does nothing. Use `loadout config` to set the default.
 
 ```bash
 loadout config --default-loadout <name>
 ```
 
-- Because the default comes first, a branch switch replaces a different loadout that you chose with `loadout use`.
-- The hooks never make a Git command fail. If a [conflict](#conflicts-and-backups) blocks the sync, Git finishes and the
-  sync prints the conflict.
-- `loadout init` overwrites its two scripts on every run and leaves everything else in `.githooks/` alone.
+- If you pick another loadout with `loadout use`, switching branches restores the repository default (if set).
+- If a [conflict](#conflicts-and-backups) blocks the sync, Loadout reports it. Your Git command still finishes.
+- In shared mode, `loadout init` rewrites its two scripts on every run and leaves everything else in `.githooks/` alone.
 - To turn a hook off in one clone, run `git config --local hook.loadout-post-checkout.enabled false`, or use
   `loadout-post-merge` for the other. `loadout init` respects the setting.
 - If the hooks are registered and your own hooks also call these scripts, or `core.hooksPath` points at
-  `.githooks/loadout/`, each event syncs twice, which is harmless.
+  `.githooks/loadout/`, each event triggers two syncs.
 - The hooks look for `loadout` on your `PATH` and then in common install directories. Set `LOADOUT_BIN` to an absolute
   path to use another build.
 
 ### Worktrees and Cloud Sessions
 
-Agent tools can start a worktree or cloud session without running your Git hooks. If the output files are missing in a
-shared-mode repository, generate them from the repository default loadout. Run this in the worktree, or in the cloud
-session's setup script after installing Loadout:
+Some agent tools create worktrees or cloud sessions without running Git hooks. If the generated files are missing,
+run this command in the worktree. In a cloud setup script, run it after installing Loadout.
 
 ```bash
 loadout sync --auto
@@ -428,8 +424,8 @@ The value compounds as the fragment library grows:
 
 - **Reuse across projects.** Write your naming conventions, architecture rules, or review ideology once. Reference them from any repo.
 - **Specialize per task.** A loadout for feature work includes testing guidance. A loadout for code review includes review ideology. Neither carries the other's baggage.
-- **Evolve independently.** Update a fragment or check out a newer commit of your fragment library, and `loadout sync` propagates the change.
-- **Keep it readable.** Each fragment is a short, self-contained Markdown file on a single concern, so it is easy to review and refine.
+- **Update shared guidance once.** After editing a fragment or updating your library, run `loadout sync` to pick up the changes.
+- **Keep it readable.** A short Markdown file about one topic is easy to review and edit.
 
 ---
 

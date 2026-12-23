@@ -50,7 +50,7 @@ class CopyFragmentE2eSpec : E2eBehaviorSuite({
 
                 then("it tells the user to inspect the copy before linking it") {
                     execution.result.shouldContainInStdout(
-                        "Review for unexpected or dangerous instructions before linking."
+                        "Check the file for unsafe instructions before linking it."
                     )
                 }
             }

@@ -78,7 +78,7 @@ class SetUpGitHooksSpec : BehaviorSpec({
         When("the hooks are set up") {
             setUpWith(hooks)
 
-            Then("it saves each command before its event, so that an interruption leaves Git working") {
+            Then("it saves each command before its event") {
                 hooks.savedSettings.shouldContainExactly(
                     GitHookEvent.PostCheckout to GitHookSetting.Command,
                     GitHookEvent.PostCheckout to GitHookSetting.Event,

@@ -39,15 +39,15 @@ fun CliktCommand.echoGitHookSetup(setup: GitHookSetup) {
 }
 
 private fun CliktCommand.echoManualIntegration(setup: GitHookSetup.ManualIntegrationRequired) {
-    echo("Did not register the Loadout hooks, because this requires Git 2.54 or later.", err = true)
-    echo("Loadout did not change any existing hook script. To sync after each checkout and merge,", err = true)
-    echo("add each line to the executable shell script of that name in your hooks directory,", err = true)
-    echo("which 'git rev-parse --git-path hooks' prints:", err = true)
+    echo("Loadout needs Git 2.54 or later to register hooks automatically.", err = true)
+    echo("Loadout left your existing hooks alone.", err = true)
+    echo("Run 'git rev-parse --git-path hooks' to find your hooks directory.", err = true)
+    echo("Add each line below to the matching hook script and make sure the script is executable.", err = true)
     echo("  ${GitHookEvent.PostCheckout.eventName}:", err = true)
     echo("    ${setup.postCheckoutCall}", err = true)
     echo("  ${GitHookEvent.PostMerge.eventName}:", err = true)
     echo("    ${setup.postMergeCall}", err = true)
-    echo("Git does not copy hooks to other clones, so repeat this in each of them.", err = true)
+    echo("Repeat these steps in each clone. Git does not copy local hooks.", err = true)
 }
 
 private fun CliktCommand.echoRegistrations(setup: GitHookSetup.Evaluated) {
@@ -56,7 +56,7 @@ private fun CliktCommand.echoRegistrations(setup: GitHookSetup.Evaluated) {
     echoRegistration(GitHookEvent.PostCheckout, setup.postCheckout)
     echoRegistration(GitHookEvent.PostMerge, setup.postMerge)
     if (registrations.any { it is GitHookRegistration.Registered || it is GitHookRegistration.AlreadyRegistered }) {
-        echo("  Git keeps these hooks in this clone only. Run '$INIT_COMMAND' in every other clone.")
+        echo("  These hooks apply only to this clone. Run '$INIT_COMMAND' in every other clone.")
     }
 }
 
@@ -79,7 +79,7 @@ private fun CliktCommand.echoNameTaken(
     scope: GitConfigScope,
 ) {
     val problem =
-        "Did not register the ${event.eventName} hook, because ${scope.describe()} " +
+        "Did not register the ${event.eventName} hook because ${scope.describe()} " +
             "already defines a hook named '${event.registrationName}'."
 
     when (scope) {
@@ -94,7 +94,7 @@ private fun CliktCommand.echoNameTaken(
         GitConfigScope.System,
         GitConfigScope.Global,
         GitConfigScope.Command,
-        -> echo("$problem Rename or remove that hook, and then run '$INIT_COMMAND'.", err = true)
+        -> echo("$problem Rename or remove that hook, then run '$INIT_COMMAND'.", err = true)
     }
 }
 
@@ -104,7 +104,7 @@ private fun CliktCommand.echoDisabled(
 ) {
     val setting = "hook.${event.registrationName}.enabled"
     val problem =
-        "The ${event.eventName} hook is off, because ${scope.describe()} sets $setting to false."
+        "The ${event.eventName} hook is disabled because ${scope.describe()} sets $setting to false."
 
     val overridingScope =
         when (scope) {
@@ -120,7 +120,7 @@ private fun CliktCommand.echoDisabled(
         }
 
     if (overridingScope == null) {
-        echo("$problem Remove that setting, and then run '$INIT_COMMAND'.", err = true)
+        echo("$problem Remove that setting, then run '$INIT_COMMAND'.", err = true)
     } else {
         echo("$problem To turn it on, run:", err = true)
         echo("  git config --${overridingScope.scopeName} --replace-all $setting true", err = true)

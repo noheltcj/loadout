@@ -15,7 +15,7 @@ typedef struct {
     int standard_error;
 } loadout_child;
 
-/* Kept clear of descriptors 0 to 2, which pipe() returns when the parent was started with a standard stream closed. */
+/* Avoid descriptors 0 through 2. pipe() can reuse them if the parent closed a standard stream. */
 static int loadout_open_pipe(int ends[2]) {
     int original[2];
     if (pipe(original) != 0) return -1;
@@ -93,7 +93,7 @@ static ssize_t loadout_read(int descriptor, void *buffer, size_t size) {
     return count;
 }
 
-/* Returns 0, or the errno value that explains why the program did not start. */
+/* Returns 0 on success or errno if the program couldn't start. */
 static int loadout_start(
     const char *directory,
     char *const arguments[],
@@ -121,7 +121,7 @@ static int loadout_start(
     close(errors[1]);
     close(start_failure[1]);
 
-    /* A successful exec closes the other end, so the read returns nothing and leaves the reason at 0. */
+    /* A successful exec closes the pipe. We read EOF and the error code stays at 0. */
     if (process > 0 && loadout_read(start_failure[0], &reason, sizeof reason) > 0) loadout_wait_for_exit(process);
     close(start_failure[0]);
 

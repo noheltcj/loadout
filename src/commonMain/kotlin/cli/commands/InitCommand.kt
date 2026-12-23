@@ -42,8 +42,7 @@ class InitCommand(
 ),
     ReportsOutputFiles {
     override fun help(context: Context): String =
-        "Set up Loadout in this workspace: activate a loadout, generate its output files, " +
-            "and configure Git ignore rules and hooks"
+        "Generate agent files and set up Git ignore rules and hooks for this workspace"
 
     private val mode by option(MODE_OPTION, "-m")
         .enum<InitMode>(ignoreCase = true)
@@ -135,7 +134,7 @@ class InitCommand(
             if (!gitShowsLocalFiles) echo("Note: ${mode.completionNote}")
         }
         if (activation.context.outputFiles.source == OutputFilesSource.BuiltInDefault) {
-            echo("Only use some of these agents? Run: loadout config --user --output-files CLAUDE.md")
+            echo("To generate only CLAUDE.md, run loadout config --user --output-files CLAUDE.md")
         }
     }
 
@@ -217,7 +216,7 @@ class InitCommand(
         echoVisibleFragmentsWarning(context)
     }
 
-    /** Shared mode commits the fragments, so only local mode needs to know where they are. */
+    /** Only local mode needs the fragments directory for Git's ignore rules. */
     private val ActivationContext.mayLeaveFragmentsVisible: Boolean
         get() = mode == InitMode.LOCAL && repositorySettings.fragmentsHome == FragmentsHomeReading.Unknown
 
@@ -225,7 +224,7 @@ class InitCommand(
         if (context.mayLeaveFragmentsVisible) {
             echo(
                 "Fix ${Constants.REPOSITORY_SETTINGS_FILE} and run 'loadout init --mode local' again. " +
-                    "Until then, Git may show the fragments directory that the file names.",
+                    "Until then, Git may list your fragments as untracked files.",
                 err = true,
             )
         }
@@ -289,11 +288,11 @@ enum class InitMode(
     SHARED(
         repositoryMode = RepositoryMode.Shared,
         displayName = "Shared",
-        completionNote = "In shared mode, loadout configurations are committed and shared with your team.",
+        completionNote = "In shared mode, commit your loadout definitions to share them with your team.",
     ),
     LOCAL(
         repositoryMode = RepositoryMode.Local,
         displayName = "Local",
-        completionNote = "In local mode, loadout configurations are not shared with your team.",
+        completionNote = "In local mode, keep your loadout definitions out of version control.",
     ),
 }

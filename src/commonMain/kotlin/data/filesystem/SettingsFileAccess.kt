@@ -5,11 +5,11 @@ import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.repository.FileQueryRepository
 
-/** False when a link or missing permissions keep the file out of reach, because it may still exist. */
+/** A broken link or a permissions error can hide an existing file. */
 internal fun FileQueryRepository.isCertainlyAbsent(path: String): Boolean =
     entryAt(path) == Result.Success(PathEntry.Absent) && !isBeneathUnresolvableLink(path)
 
-/** Writing through such a link would create a file at a place the user did not name. */
+/** Writing through a dangling link could create a file at an unexpected path. */
 internal fun FileQueryRepository.rejectUnresolvableLink(path: String): Result<Unit, LoadoutError> =
     if (isUnresolvableLink(path)) {
         Result.Error(LoadoutError.UnresolvableSymbolicLink(path))

@@ -7,7 +7,7 @@ import domain.usecase.RepositoryModeSelection
 
 private const val RECORD_LOCAL_MODE = "run 'loadout init --mode local' if this repository uses local mode"
 
-/** [modeSelection] must be the one that the failed update used. */
+/** Pass the [modeSelection] from the failed update. */
 fun CliktCommand.echoGitIgnoreRulesWarning(
     result: ConfigureGitIgnoreRulesResult,
     retryCommand: String,
@@ -25,7 +25,7 @@ fun CliktCommand.echoGitIgnoreRulesWarning(
     }
 }
 
-/** [modeSelection] must be the one that the failed update used. */
+/** Pass the [modeSelection] from the failed update. */
 fun CliktCommand.echoGitIgnoreRulesWarning(
     error: LoadoutError,
     retryCommand: String,

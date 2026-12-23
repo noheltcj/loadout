@@ -14,7 +14,7 @@ fun CliktCommand.echoNextSyncWarnings(plan: OutputPlan) {
     val fragmentsChanged = actions.requested.any { action -> action is RequestedOutputAction.Replace }
     val warnings =
         listOfNotNull(
-            "Current loadout fragments have changed since the last composition.".takeIf { fragmentsChanged },
+            "Fragments in the active loadout have changed since the last sync.".takeIf { fragmentsChanged },
             actions.describeOutputFilesChange(),
         ) + actions.describeMissingFiles() + plan.describeConflicts() + actions.describeReleases()
     val deferredRemovals = actions.dropped.filterIsInstance<DroppedOutputAction.DeferRemoval>()
@@ -26,7 +26,7 @@ fun CliktCommand.echoNextSyncWarnings(plan: OutputPlan) {
 
     when {
         plan is OutputPlan.Blocked -> echo("Run 'loadout sync' to see how to resolve this.", err = true)
-        fragmentsChanged -> echo("To synchronize, run 'loadout sync' and restart your agent.", err = true)
+        fragmentsChanged -> echo("Run 'loadout sync' and restart your agent.", err = true)
         warnings.isNotEmpty() -> echo("Run 'loadout sync' to apply.", err = true)
     }
 }

@@ -21,7 +21,7 @@ sealed interface SyncLoadoutResult {
         val repositorySettingsWarnings: List<RepositorySettingsRepairWarning>,
     ) : SyncLoadoutResult
 
-    /** [repositorySettingsWarnings] can explain why another loadout than the repository default was printed. */
+    /** [repositorySettingsWarnings] may explain why the printed loadout differs from the repository default. */
     data class PrintedToStandardOutput(
         val composedOutput: ComposedOutput,
         val repositorySettingsWarnings: List<RepositorySettingsRepairWarning>,

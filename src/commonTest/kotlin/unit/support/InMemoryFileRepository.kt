@@ -33,7 +33,7 @@ class InMemoryFileRepository(files: Map<String, String> = emptyMap()) : FileQuer
         remainingSuccesses[operation to path] = successfulAttempts
     }
 
-    /** Reads [alias] as the file at [path], as a case-insensitive file system does for another spelling. */
+    /** Simulate a case-insensitive filesystem by treating [alias] and [path] as the same file. */
     fun addAlias(
         alias: String,
         path: String,

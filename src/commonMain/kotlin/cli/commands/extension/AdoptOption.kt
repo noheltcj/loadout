@@ -13,7 +13,7 @@ private const val ADOPT_OPTION = "--adopt"
 
 fun CliktCommand.adoptOption() =
     option(ADOPT_OPTION, metavar = "<path>")
-        .help("Back up this output file and let Loadout manage it; repeat for more files")
+        .help("Back up this file and let Loadout manage it. Repeat for each file")
         .convert { path -> normalizePathLexically(path) }
         .multiple()
         .unique()

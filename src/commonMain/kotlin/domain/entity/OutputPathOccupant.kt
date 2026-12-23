@@ -18,7 +18,7 @@ sealed interface OutputPathOccupant {
 
     data class BeneathNonDirectory(val parentPath: String) : OutputPathOccupant
 
-    /** A submodule, nested clone, or nested worktree. This repository's index cannot say what it tracks. */
+    /** A submodule, nested clone, or nested worktree has its own Git index. */
     data class BeneathNestedRepository(val repositoryPath: String) : OutputPathOccupant
 
     data class Uninspectable(val error: LoadoutError) : OutputPathOccupant

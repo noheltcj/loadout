@@ -107,7 +107,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
                 then("it prints the shared-mode completion note") {
                     execution.result.stdout.shouldContain(
-                        "Note: In shared mode, loadout configurations are committed and shared with your team."
+                        "Note: In shared mode, commit your loadout definitions to share them with your team."
                     )
                 }
             }
@@ -136,7 +136,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
                 then("it prints the local-mode completion note") {
                     execution.result.stdout.shouldContain(
-                        "Note: In local mode, loadout configurations are not shared with your team."
+                        "Note: In local mode, keep your loadout definitions out of version control."
                     )
                 }
             }
@@ -204,7 +204,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                     then("it says to fix the file and repeat init in local mode") {
                         execution.result.shouldContainInStderr(
                             "Fix .loadout.json and run 'loadout init --mode local' again. Until then, " +
-                                "Git may show the fragments directory that the file names.\n"
+                                "Git may list your fragments as untracked files.\n"
                         )
                     }
 
@@ -559,7 +559,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
                     then("it says to fix the file before adopting") {
                         execution.result.shouldContainInStderr(
-                            "Fix .loadout.json before you adopt files, because it can name the output files.\n"
+                            "Fix .loadout.json so Loadout can check which files you can adopt.\n"
                         )
                     }
                 }

@@ -144,8 +144,8 @@ internal fun chooseDroppedOutput(evidence: DroppedPathEvidence): DroppedOutputAc
 }
 
 /**
- * Null when the adoption is allowed. Also null for a fragment source or an unusable occupant, which the plan reports as
- * a conflict.
+ * Returns null for valid adoptions. Fragment sources and unusable paths also return null here
+ * because the planner reports them as conflicts.
  */
 internal fun rejectAdoption(evidence: RequestedPathEvidence): AdoptionRejection? {
     val occupant = evidence.occupant

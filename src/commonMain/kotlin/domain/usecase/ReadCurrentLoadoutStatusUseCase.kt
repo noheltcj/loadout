@@ -10,7 +10,7 @@ import domain.policy.OutputFilePath
 import domain.repository.LocalLoadoutStateRepository
 
 sealed interface CurrentLoadoutStatus {
-    /** [managedPaths] can be non-empty: removing the active loadout or interrupting a first activation leaves records. */
+    /** Removing a loadout or interrupting the first activation can leave [managedPaths] without an active loadout. */
     data class NoCurrentLoadout(val managedPaths: Set<OutputFilePath>) : CurrentLoadoutStatus
 
     data class Active(
@@ -19,7 +19,7 @@ sealed interface CurrentLoadoutStatus {
     ) : CurrentLoadoutStatus
 }
 
-/** Unreadable state reads as no selection, because [CheckLoadoutSyncUseCase] reports it after the command. */
+/** Treat unreadable state as no selection here. [CheckLoadoutSyncUseCase] reports the error after the command. */
 class ReadCurrentLoadoutStatusUseCase(
     private val localLoadoutStateRepository: LocalLoadoutStateRepository,
     private val getLoadout: GetLoadoutUseCase,

@@ -8,8 +8,8 @@ import domain.entity.packaging.Result
 
 interface GitExcludeRepository {
     /**
-     * Keeps every byte outside Loadout's sections and writes only when the content changes. [transform] can run twice,
-     * because another worktree can change the sections before this one has the file to itself.
+     * Preserve everything outside Loadout's sections byte for byte. Write only if the content changes.
+     * We may run [transform] again under the lock in case another worktree has edited the file.
      */
     fun updateSections(
         layout: GitRepositoryLayout.Worktree,

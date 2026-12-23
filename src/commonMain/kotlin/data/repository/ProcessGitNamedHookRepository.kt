@@ -19,7 +19,7 @@ private const val NO_CONFIG_VALUE_STATUS = 1
 private const val NO_HOOKS_STATUS = 1
 
 class ProcessGitNamedHookRepository(private val gitCommandRunner: GitCommandRunner) : GitNamedHookRepository {
-    /** Git before 2.54 rejects `git hook list`, with a status that depends on the version. */
+    /** Before Git 2.54, the exit code for the unsupported `git hook list` varied by version. */
     override fun detectSupport(): Result<NamedHookSupport, LoadoutError> {
         val probe =
             listOf(

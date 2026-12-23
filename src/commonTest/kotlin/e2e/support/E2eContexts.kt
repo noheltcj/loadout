@@ -41,8 +41,8 @@ const val firstFragmentContent = "## Alpha Fragment\n\nAlpha guidance"
 const val secondFragmentContent = "## Beta Fragment\n\nBeta guidance"
 const val thirdFragmentContent = "## Gamma Fragment\n\nGamma guidance"
 
-const val staleWarningLine = "Warning: Current loadout fragments have changed since the last composition."
-const val staleResolutionLine = "To synchronize, run 'loadout sync' and restart your agent."
+const val staleWarningLine = "Warning: Fragments in the active loadout have changed since the last sync."
+const val staleResolutionLine = "Run 'loadout sync' and restart your agent."
 
 fun worktreeExcludeSectionStartMarker(worktreeKey: String): String =
     "# >>> loadout (worktree: $worktreeKey) - managed by Loadout, do not edit"
@@ -114,7 +114,7 @@ fun E2eScenario.givenHandWrittenAgentFileExists(
     writeWorkspaceFile(path, content)
 }
 
-/** Keeps the header, so the file still reads as Loadout's output that someone edited. */
+/** Preserve the generated header to simulate a manual edit. */
 fun E2eScenario.givenOutputFileWasEdited(path: String) {
     val generatedContent = readWorkspaceFile(path)
     check(generatedContent != null) { "Expected $path to exist before editing it" }
@@ -133,7 +133,7 @@ fun E2eScenario.givenOutputFileMatchesLoadout(
     writeWorkspaceFile(path, matchingContent)
 }
 
-/** Covers the next minute, so a command run during this scenario finds its timestamp folder taken. */
+/** Reserve the next minute of timestamps to force a backup directory collision. */
 fun E2eScenario.givenBackupFoldersAlreadyExistForTheCurrentTime() {
     val now = currentTimeMillis()
     (-BACKUP_FOLDER_CLOCK_SKEW_SECONDS..BACKUP_FOLDER_WINDOW_SECONDS).forEach { offsetSeconds ->
@@ -193,7 +193,7 @@ fun E2eScenario.givenCurrentLoadoutIsAlreadySynchronized(name: String = "alpha")
     givenCurrentLoadoutIsSet(name = name)
 }
 
-/** Depends on [givenCurrentLoadoutIsSet], whose current loadout links [firstFragmentPath]. */
+/** Requires [givenCurrentLoadoutIsSet] with [firstFragmentPath] linked to the active loadout. */
 fun E2eScenario.givenCurrentLoadoutFragmentWasDeleted() {
     deleteWorkspaceFile(firstFragmentPath)
 }
@@ -327,7 +327,7 @@ fun E2eScenario.givenLinkedWorktreeWasInitializedInLocalMode(name: String = link
     requireSetupCommand("init", "--mode", "local", workingDirectory = linkedWorktreePath(name))
 }
 
-/** Leaves Git's administrative directory for the worktree in place, as `git worktree remove` would not. */
+/** Simulate deleting a worktree by hand. `git worktree remove` would also delete its metadata. */
 fun E2eScenario.givenLinkedWorktreeWasDeletedByHand(name: String = linkedWorktreeName) {
     val result = runExternalCommand("rm", "-rf", linkedWorktreePath(name))
     check(result.exitCode == 0) { "Expected setup to delete linked worktree '$name':\n${result.output}" }
@@ -480,29 +480,26 @@ fun E2eScenario.givenInitCouldNotBackUp(
     }
 }
 
-/** Makes a later write visible in the modification time, even one within the same second. */
+/** Make a rewrite detectable even if it happens within the same second. */
 fun E2eScenario.givenFilesWereLastModifiedLongAgo(vararg paths: String) {
     val result = runExternalCommand("touch", "-t", "200001010000", *paths)
     check(result.exitCode == 0) { "Expected setup to set the modification times:\n${result.output}" }
 }
 
-/** Forces the add, because Loadout's ignore rules hide its output files. */
+/** Git ignores generated files, so staging one requires `git add --force`. */
 fun E2eScenario.givenOutputFilesWereCommitted(vararg outputFiles: String) {
     requireSetupGit("add", "-f", *outputFiles)
     requireSetupGit("commit", "-m", "commit ${outputFiles.joinToString(", ")}")
 }
 
-/** Writes the list as a hand edit would, bypassing validation. */
 fun E2eScenario.givenRepositorySettingsListOutputFiles(vararg outputFiles: String) {
     editRepositorySettingsByHand { settings -> settings.copy(outputFiles = outputFiles.toList()) }
 }
 
-/** Writes the directory as a hand edit would, bypassing validation. */
 fun E2eScenario.givenRepositorySettingsNameFragmentsHome(fragmentsHome: String) {
     editRepositorySettingsByHand { settings -> settings.copy(fragmentsHome = fragmentsHome) }
 }
 
-/** Writes the hosts as a hand edit would, bypassing validation. */
 fun E2eScenario.givenRepositorySettingsTrustFragmentHosts(vararg hosts: String) {
     editRepositorySettingsByHand { settings -> settings.copy(trustedFragmentSourceHosts = hosts.toList()) }
 }

@@ -129,8 +129,8 @@ sealed interface LoadoutError {
     }
 
     /**
-     * The warnings can explain why a listed file is not an output file. While the output file list is unknown,
-     * [layerToRepair] names the settings to fix.
+     * Warnings explain why a configured path may be missing from the output list.
+     * If Loadout can't determine the list, [layerToRepair] identifies the settings to fix.
      */
     data class AdoptionsRejected(
         val rejections: NonEmptyList<AdoptionRejection>,

@@ -11,7 +11,7 @@ import kotlin.time.TimeSource
 private val WAIT_LIMIT = 2.seconds
 private const val RETRY_INTERVAL_MICROSECONDS = 50_000u
 
-/** Leaves the lock file in place, because deleting it would let two processes lock different files at one path. */
+/** Deleting the lock file could let two processes hold locks on different files at the same path. */
 class NativeFileLock : FileLock {
     override fun <T> whileHolding(
         path: String,

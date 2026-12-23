@@ -9,7 +9,6 @@ data class UserSettings(
     val outputFiles: List<String>? = null,
 )
 
-/** [pathInHome] is [path] relative to the home directory when it lies inside it. */
 data class UserSettingsLocation(
     val path: String,
     val pathInHome: String?,

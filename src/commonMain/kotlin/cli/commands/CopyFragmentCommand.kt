@@ -18,12 +18,12 @@ class CopyFragmentCommand(
     private val copyFragment: CopyFragmentUseCase,
 ) : CliktCommand(name = "copy") {
     override fun help(context: Context): String =
-        "Copy a local or trusted HTTPS Markdown document into the configured fragments home"
+        "Copy a Markdown file from disk or a trusted HTTPS host into your fragments directory"
 
     private val source by argument(help = "Local Markdown path or trusted raw HTTPS URL")
 
     private val destination by argument(
-        help = "Optional path below the configured fragments home, including the Markdown filename"
+        help = "Destination path relative to the fragments directory, including the .md filename"
     ).optional()
 
     private val force by option("--force")
@@ -44,10 +44,10 @@ class CopyFragmentCommand(
         }.fold(
             onSuccess = { result ->
                 echo("Copied fragment to ${result.path}")
-                // Also shown for local sources, which may have been downloaded without being reviewed.
+                // Local files may have come from an untrusted source too.
                 echo(
-                    "Review for unexpected or dangerous instructions before linking. Linked fragments become " +
-                        "agent instructions."
+                    "Check the file for unsafe instructions before linking it. " +
+                        "Linked fragments become part of your agent's instructions."
                 )
                 echo("To link:\nloadout fragment link ${result.path} --to <loadout-name>")
             },

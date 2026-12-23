@@ -11,7 +11,7 @@ if [ -n "$LOADOUT_BIN" ]; then
 else
     helper_path="loadout"
     if ! command -v "$helper_path" >/dev/null 2>&1; then
-        # Common installation paths for various environments
+        # Git clients launched outside a shell may have a limited PATH.
         for p in \
             "/opt/homebrew/bin/loadout" \
             "/usr/local/bin/loadout" \
@@ -28,7 +28,7 @@ else
 fi
 
 if command -v "$helper_path" >/dev/null 2>&1; then
-    # Run sync. If it fails, report to stderr but don't block the git operation.
+    # A failed sync shouldn't fail the Git command.
     if ! "$helper_path" sync --auto >/dev/null; then
         echo "[Loadout] Auto-sync failed. Run 'loadout sync' manually to see errors." >&2
     fi

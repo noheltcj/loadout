@@ -20,15 +20,15 @@ import domain.repository.GitRepositoryLayoutRepository
 private const val LAUNCHERS_DIRECTORY = "loadout"
 
 sealed interface GitHookSetup {
-    /** Local mode shares nothing with the team, and the launchers would be committed. */
+    /** Skip hook setup in local mode. The launcher scripts would show up in Git. */
     data object NotRequested : GitHookSetup
 
     data object NotAGitRepository : GitHookSetup
 
-    /** Git runs hooks from the worktree root, and the workspace is its directory [prefix]. */
+    /** Git runs hooks at the worktree root. This workspace is in the [prefix] subdirectory. */
     data class NestedWorkspace(val prefix: String) : GitHookSetup
 
-    /** This version of Git has no named hooks. Each call is a line for the shell script that Git runs on the event. */
+    /** This version of Git doesn't support named hooks. Add each call to the corresponding hook script. */
     data class ManualIntegrationRequired(
         val postCheckoutCall: String,
         val postMergeCall: String,
@@ -47,10 +47,8 @@ sealed interface GitHookRegistration {
 
     data object AlreadyRegistered : GitHookRegistration
 
-    /** The configuration of [scope] defines a hook of this name that is not Loadout's, so nothing was saved. */
     data class NameTaken(val scope: GitConfigScope) : GitHookRegistration
 
-    /** Someone turned the hook off in the configuration of [scope], so nothing was saved. */
     data class Disabled(val scope: GitConfigScope) : GitHookRegistration
 
     data class Failed(val error: LoadoutError) : GitHookRegistration
@@ -130,7 +128,7 @@ class SetUpGitHooksUseCase(
         event: GitHookEvent,
         definitions: List<GitHookDefinition>,
     ): Result<GitHookRegistration, LoadoutError> {
-        // Git refuses to run most commands while a hook has an event and no command, so the event is saved last.
+        // Save the event last. Git rejects most commands if a hook has an event but no command.
         val wantedDefinitions =
             listOf(
                 GitHookDefinition(

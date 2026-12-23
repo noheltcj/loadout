@@ -20,10 +20,10 @@ private data class UnregisteredCase(
 private val unregisteredCases =
     listOf(
         UnregisteredCase(
-            description = "whose name is taken in the config of one worktree",
+            description = "whose name is already in use in the worktree config",
             registration = GitHookRegistration.NameTaken(GitConfigScope.Worktree),
             expectedAdvice =
-            "Did not register the post-merge hook, because the worktree Git config already defines a hook named " +
+            "Did not register the post-merge hook because the worktree Git config already defines a hook named " +
                 "'loadout-post-merge'. To replace it, run:\n" +
                 "  git config --worktree --remove-section hook.loadout-post-merge\n  loadout init\n",
         ),
@@ -31,31 +31,32 @@ private val unregisteredCases =
             description = "whose name is taken on the command line",
             registration = GitHookRegistration.NameTaken(GitConfigScope.Command),
             expectedAdvice =
-            "Did not register the post-merge hook, because a Git setting on the command line or in the environment " +
-                "already defines a hook named 'loadout-post-merge'. Rename or remove that hook, and then run 'loadout init'.\n",
+            "Did not register the post-merge hook because a Git setting on the command line or in the environment " +
+                "already defines a hook named 'loadout-post-merge'. " +
+                "Rename or remove that hook, then run 'loadout init'.\n",
         ),
         UnregisteredCase(
-            description = "that the config of one worktree disables",
+            description = "disabled in the worktree config",
             registration = GitHookRegistration.Disabled(GitConfigScope.Worktree),
             expectedAdvice =
-            "The post-merge hook is off, because the worktree Git config sets hook.loadout-post-merge.enabled " +
+            "The post-merge hook is disabled because the worktree Git config sets hook.loadout-post-merge.enabled " +
                 "to false. To turn it on, run:\n" +
                 "  git config --worktree --replace-all hook.loadout-post-merge.enabled true\n  loadout init\n",
         ),
         UnregisteredCase(
-            description = "that the system config disables",
+            description = "disabled in the system config",
             registration = GitHookRegistration.Disabled(GitConfigScope.System),
             expectedAdvice =
-            "The post-merge hook is off, because the system Git config sets hook.loadout-post-merge.enabled " +
+            "The post-merge hook is disabled because the system Git config sets hook.loadout-post-merge.enabled " +
                 "to false. To turn it on, run:\n" +
                 "  git config --local --replace-all hook.loadout-post-merge.enabled true\n  loadout init\n",
         ),
         UnregisteredCase(
-            description = "that the environment disables",
+            description = "disabled by an environment variable",
             registration = GitHookRegistration.Disabled(GitConfigScope.Command),
             expectedAdvice =
-            "The post-merge hook is off, because a Git setting on the command line or in the environment " +
-                "sets hook.loadout-post-merge.enabled to false. Remove that setting, and then run 'loadout init'.\n",
+            "The post-merge hook is disabled because a Git setting on the command line or in the environment " +
+                "sets hook.loadout-post-merge.enabled to false. Remove that setting, then run 'loadout init'.\n",
         ),
     )
 

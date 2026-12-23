@@ -82,7 +82,7 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
                     execution.result.shouldContainInStdout(
                         "  Registered the post-checkout hook\n" +
                             "  Registered the post-merge hook\n" +
-                            "  Git keeps these hooks in this clone only. Run 'loadout init' in every other clone.\n"
+                            "  These hooks apply only to this clone. Run 'loadout init' in every other clone.\n"
                     )
                 }
 
@@ -123,21 +123,27 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
                         capture = { requireWorkspaceFile(GIT_CONFIG_FILE_PATH) },
                     ) { runCommand("init") }
 
-                    then("it names the git version that registers hooks") {
+                    then("it gives the minimum Git version for automatic registration") {
                         execution.result.shouldContainInStderr(
-                            "Did not register the Loadout hooks, because this requires Git 2.54 or later."
+                            "Loadout needs Git 2.54 or later to register hooks automatically."
                         )
                     }
 
-                    then("it prints the call for each hook") {
+                    then("it shows which line to add to each hook script") {
                         execution.result.shouldContainInStderr(
                             "  post-checkout:\n    $POST_CHECKOUT_MANUAL_CALL\n" +
                                 "  post-merge:\n    $POST_MERGE_MANUAL_CALL\n"
                         )
                     }
 
-                    then("it states that existing hook scripts were not changed") {
-                        execution.result.shouldContainInStderr("Loadout did not change any existing hook script.")
+                    then("it confirms that existing hooks are unchanged") {
+                        execution.result.shouldContainInStderr("Loadout left your existing hooks alone.")
+                    }
+
+                    then("it says to repeat the setup in each clone") {
+                        execution.result.shouldContainInStderr(
+                            "Repeat these steps in each clone. Git does not copy local hooks."
+                        )
                     }
 
                     then("it leaves the git config unchanged") {
@@ -356,7 +362,7 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
 
                     then("it reports the conflict and how to replace that hook") {
                         execution.result.shouldContainInStderr(
-                            "Did not register the post-checkout hook, because the local Git config already defines " +
+                            "Did not register the post-checkout hook because the local Git config already defines " +
                                 "a hook named 'loadout-post-checkout'. To replace it, run:\n" +
                                 "  git config --local --remove-section hook.loadout-post-checkout\n" +
                                 "  loadout init\n"
@@ -403,9 +409,9 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
 
                     then("it reports the conflict in the global git config") {
                         execution.result.shouldContainInStderr(
-                            "Did not register the post-checkout hook, because the global Git config already defines " +
+                            "Did not register the post-checkout hook because the global Git config already defines " +
                                 "a hook named 'loadout-post-checkout'. " +
-                                "Rename or remove that hook, and then run 'loadout init'.\n"
+                                "Rename or remove that hook, then run 'loadout init'.\n"
                         )
                     }
 
@@ -429,7 +435,7 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
 
                     then("it reports the setting and how to enable the hook in this clone") {
                         execution.result.shouldContainInStderr(
-                            "The post-checkout hook is off, because the global Git config sets " +
+                            "The post-checkout hook is disabled because the global Git config sets " +
                                 "hook.loadout-post-checkout.enabled to false. To turn it on, run:\n" +
                                 "  git config --local --replace-all hook.loadout-post-checkout.enabled true\n" +
                                 "  loadout init\n"
@@ -486,7 +492,7 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
 
                     then("it reports the setting") {
                         execution.result.shouldContainInStderr(
-                            "The post-checkout hook is off, because the local Git config sets " +
+                            "The post-checkout hook is disabled because the local Git config sets " +
                                 "hook.loadout-post-checkout.enabled to false."
                         )
                     }
@@ -660,7 +666,7 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
 
                         then("it reports the setting") {
                             execution.result.shouldContainInStderr(
-                                "The post-checkout hook is off, because the local Git config sets " +
+                                "The post-checkout hook is disabled because the local Git config sets " +
                                     "hook.loadout-post-checkout.enabled to false."
                             )
                         }
@@ -686,7 +692,7 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
 
                         then("it reports the setting") {
                             execution.result.shouldContainInStderr(
-                                "The post-checkout hook is off, because the global Git config sets " +
+                                "The post-checkout hook is disabled because the global Git config sets " +
                                     "hook.loadout-post-checkout.enabled to false."
                             )
                         }

@@ -1,6 +1,6 @@
 package domain.entity
 
-/** Git keys a named hook by [registrationName], and any scope of its configuration can define the same name. */
+/** Git uses [registrationName] to identify a hook across config scopes. */
 enum class GitHookEvent(
     val eventName: String,
     val registrationName: String,

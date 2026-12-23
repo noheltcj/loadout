@@ -24,7 +24,7 @@ data class OutputFilesResolution(
     val outputFiles: List<OutputFilePath>,
     val source: OutputFilesSource,
     val generalUserSettingsWarnings: List<UserSettingsRepairWarning>,
-    /** Entries that only this repository's fragments home rules out. */
+    /** User paths that conflict with this repository's fragments directory. */
     val repositorySpecificUserSettingsWarnings: List<UserSettingsRepairWarning>,
 ) {
     val userSettingsWarnings: List<UserSettingsRepairWarning>
@@ -40,7 +40,6 @@ sealed interface OutputFilesSource {
         val overriddenRepositorySetting: List<OutputFilePath>?,
     ) : OutputFilesSource
 
-    /** The list that applies stays unknown until the settings of [layerToRepair] are repaired. */
     data class Fallback(
         val layerToRepair: SettingsLayer,
         val substitute: OutputFilesSubstitute,
@@ -48,7 +47,6 @@ sealed interface OutputFilesSource {
 }
 
 sealed interface OutputFilesSubstitute {
-    /** Every file with a record, because the record does not say which ones the unknown list still names. */
     data object ManagedFiles : OutputFilesSubstitute
 
     data class ValidEntries(val listedIn: SettingsLayer) : OutputFilesSubstitute
@@ -59,9 +57,9 @@ sealed interface OutputFilesSubstitute {
 }
 
 /**
- * A layer that sets a list replaces the whole list. The user setting wins because the generated files are per-clone
- * files that serve only this developer's agents. While the list that applies is unknown, the managed files stay, because
- * any other list would remove or release some of them.
+ * Use the user's list first, then the repository's, then the built-in defaults. Lists never merge.
+ * If we can't tell which files to generate, keep the ones we already manage. Guessing could delete
+ * a file the user still wants.
  */
 class ResolveOutputFilesUseCase(
     private val userSettingsRepository: UserSettingsRepository,
@@ -104,7 +102,7 @@ class ResolveOutputFilesUseCase(
         )
     }
 
-    /** A valid list stays known when only this repository's fragments home rules out an entry. */
+    /** A path inside one repository's fragments directory may be valid in another repository. */
     private fun readUserOutputFiles(
         file: UserSettingsFile,
         repairForRepository: UserSettingsRepair,
@@ -123,7 +121,7 @@ class ResolveOutputFilesUseCase(
     }
 }
 
-/** A managed file stays although the default fragments home rules it out, so no warning may call its entry ignored. */
+/** Don't report a path as ignored if we're still managing it while the fragments directory is unknown. */
 private fun OutputFilesSource.mayKeepIgnoredUserEntries(fragmentsHome: FragmentsHomeReading): Boolean =
     fragmentsHome == FragmentsHomeReading.Unknown &&
         this == OutputFilesSource.Fallback(SettingsLayer.Repository, OutputFilesSubstitute.ManagedFiles)

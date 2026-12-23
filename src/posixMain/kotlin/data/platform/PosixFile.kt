@@ -42,7 +42,7 @@ internal actual fun platformCreateFileLike(
     val descriptor = open(path, O_WRONLY or O_CREAT or O_TRUNC, permissions)
     if (descriptor == -1) return null
 
-    // The umask can withhold some of the requested permissions.
+    // The umask may strip some of the requested permissions.
     val file = if (fchmod(descriptor, permissions.convert()) == 0) fdopen(descriptor, "wb") else null
     if (file == null) {
         close(descriptor)

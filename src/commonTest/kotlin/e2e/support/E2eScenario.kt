@@ -46,7 +46,6 @@ data class CommandResult(
     val exitCode: Int,
 )
 
-/** How the hooks that git starts find `loadout`. */
 private sealed interface HookLoadoutBinary {
     data class Named(val pathOrName: String) : HookLoadoutBinary
 
@@ -180,18 +179,17 @@ class E2eScenario private constructor(
         commandPath = "$directory:${commandPath ?: sanitizedProcessPath()}"
     }
 
-    /** Sets LOADOUT_BIN, a path or a command name, for the hooks that git starts. The default is the built binary. */
+    /** Overrides LOADOUT_BIN for Git hooks. By default they use the test build. */
     fun useLoadoutBinaryInHooks(pathOrName: String) {
         hookLoadoutBinary = HookLoadoutBinary.Named(pathOrName)
     }
 
-    /** Unsets LOADOUT_BIN and puts [directory] first on the PATH of the sandbox. */
     fun useLoadoutBinaryOnPathInHooks(directory: String) {
         hookLoadoutBinary = HookLoadoutBinary.FoundOnPath
         sandboxPathPrefix = "$directory:"
     }
 
-    /** Holds the lock at [relativePath] during every later [runCommand], as another process would. */
+    /** Simulates another process holding the lock at [relativePath] during subsequent [runCommand] calls. */
     fun lockDuringCommands(relativePath: String) {
         commandLockPath = workspacePath(relativePath)
     }
@@ -220,7 +218,6 @@ class E2eScenario private constructor(
             serializer.deserialize(it, UserSettings.serializer()).unwrap("deserialize user settings")
         }
 
-    /** Excludes git's own directory. */
     fun listWorkspaceEntries(): List<String> {
         val result =
             runExternalCommand("find", ".", "-mindepth", "1", "-not", "-path", "./.git", "-not", "-path", "./.git/*")

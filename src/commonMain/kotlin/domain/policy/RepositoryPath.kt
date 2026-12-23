@@ -84,8 +84,7 @@ fun validateMarkdownDestination(
 }
 
 /**
- * Directories may start with a dot, as agent directories like `.github` do, but the file name must start with a letter
- * or digit.
+ * Directory names can start with a dot, as in `.github/`. File names must start with a letter or digit.
  */
 fun validateOutputFilePath(
     path: String,
