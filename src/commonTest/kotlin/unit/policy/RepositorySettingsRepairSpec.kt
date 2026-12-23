@@ -31,7 +31,15 @@ private suspend fun BehaviorSpecWhenContainerScope.thenRepairedSettingsHaveValue
     Then("it returns a supported copy limit") {
         repair.settings.maximumFragmentCopyBytes shouldBe expectedSettings.maximumFragmentCopyBytes
     }
+    Then("it returns only valid output files") {
+        repair.settings.outputFiles shouldBe expectedSettings.outputFiles
+    }
 }
+
+private fun RepositorySettingsRepair.ignoredOutputFiles(): List<String> =
+    warnings
+        .filterIsInstance<RepositorySettingsRepairWarning.InvalidOutputFileIgnored>()
+        .map(RepositorySettingsRepairWarning.InvalidOutputFileIgnored::invalidOutputFile)
 
 class RepositorySettingsRepairSpec : BehaviorSpec({
     Given("repository settings configure a project loadout and a valid custom copy policy") {
@@ -43,7 +51,7 @@ class RepositorySettingsRepairSpec : BehaviorSpec({
         )
 
         When("the repository settings are repaired") {
-            val repair = repairRepositorySettings(settings)
+            val repair = repairRepositorySettings(settings, loadoutFileLocations)
 
             thenRepairedSettingsHaveValues(repair, settings)
 
@@ -62,7 +70,7 @@ class RepositorySettingsRepairSpec : BehaviorSpec({
             )
 
             When("the repository settings are repaired") {
-                val repair = repairRepositorySettings(mixedSettings)
+                val repair = repairRepositorySettings(mixedSettings, loadoutFileLocations)
 
                 thenRepairedSettingsHaveValues(repair, expectedSettings)
 
@@ -77,13 +85,13 @@ class RepositorySettingsRepairSpec : BehaviorSpec({
             val expectedSettings = settings.copy(fragmentsHome = RepositorySettings.DEFAULT_FRAGMENTS_HOME)
 
             When("the repository settings are repaired") {
-                val repair = repairRepositorySettings(unsafeSettings)
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
 
                 thenRepairedSettingsHaveValues(repair, expectedSettings)
 
-                Then("it reports the replaced fragments home") {
+                Then("it reports the ignored fragments home") {
                     repair.warnings shouldBe listOf(
-                        RepositorySettingsRepairWarning.InvalidFragmentsHomeReplaced("../outside")
+                        RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored("../outside")
                     )
                 }
             }
@@ -96,14 +104,14 @@ class RepositorySettingsRepairSpec : BehaviorSpec({
             val expectedSettings = settings.copy(trustedFragmentSourceHosts = listOf("example.com"))
 
             When("the repository settings are repaired") {
-                val repair = repairRepositorySettings(unsafeSettings)
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
 
                 thenRepairedSettingsHaveValues(repair, expectedSettings)
 
-                Then("it reports each removed host") {
+                Then("it reports each ignored host") {
                     repair.warnings.shouldContainExactlyInAnyOrder(
-                        RepositorySettingsRepairWarning.InvalidTrustedHostRemoved("169.254.169.254"),
-                        RepositorySettingsRepairWarning.InvalidTrustedHostRemoved("*.example.com"),
+                        RepositorySettingsRepairWarning.InvalidTrustedHostIgnored("169.254.169.254"),
+                        RepositorySettingsRepairWarning.InvalidTrustedHostIgnored("*.example.com"),
                     )
                 }
             }
@@ -116,12 +124,12 @@ class RepositorySettingsRepairSpec : BehaviorSpec({
             )
 
             When("the repository settings are repaired") {
-                val repair = repairRepositorySettings(unsafeSettings)
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
 
                 thenRepairedSettingsHaveValues(repair, expectedSettings)
 
-                Then("it reports the replaced copy limit") {
-                    repair.warnings shouldBe listOf(RepositorySettingsRepairWarning.InvalidCopyLimitReplaced(0))
+                Then("it reports the ignored copy limit") {
+                    repair.warnings shouldBe listOf(RepositorySettingsRepairWarning.InvalidCopyLimitIgnored(0))
                 }
             }
         }
@@ -135,25 +143,151 @@ class RepositorySettingsRepairSpec : BehaviorSpec({
             val expectedSettings = RepositorySettings(defaultLoadoutName = settings.defaultLoadoutName)
 
             When("the repository settings are repaired") {
-                val repair = repairRepositorySettings(unsafeSettings)
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
 
                 thenRepairedSettingsHaveValues(repair, expectedSettings)
 
-                Then("it warns that the invalid fragments home was replaced") {
+                Then("it warns that the invalid fragments home was ignored") {
                     repair.warnings.shouldContain(
-                        RepositorySettingsRepairWarning.InvalidFragmentsHomeReplaced("../outside")
+                        RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored("../outside")
                     )
                 }
-                Then("it warns that the invalid host was removed") {
+                Then("it warns that the invalid host was ignored") {
                     repair.warnings.shouldContain(
-                        RepositorySettingsRepairWarning.InvalidTrustedHostRemoved("169.254.169.254")
+                        RepositorySettingsRepairWarning.InvalidTrustedHostIgnored("169.254.169.254")
                     )
                 }
-                Then("it warns that the invalid copy limit was replaced") {
-                    repair.warnings.shouldContain(RepositorySettingsRepairWarning.InvalidCopyLimitReplaced(0))
+                Then("it warns that the invalid copy limit was ignored") {
+                    repair.warnings.shouldContain(RepositorySettingsRepairWarning.InvalidCopyLimitIgnored(0))
                 }
                 Then("it emits exactly one warning for each invalid field") {
                     repair.warnings.size shouldBe 3
+                }
+            }
+        }
+
+        Given("valid output files are configured") {
+            val outputFilesSettings = settings.copy(
+                outputFiles = listOf("CLAUDE.md", ".github/copilot-instructions.md")
+            )
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(outputFilesSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, outputFilesSettings)
+
+                Then("it emits no repair warnings") {
+                    repair.warnings shouldBe emptyList()
+                }
+            }
+        }
+
+        Given("an output file escapes the repository alongside a valid one") {
+            val unsafeSettings = settings.copy(outputFiles = listOf("../outside.md", "CLAUDE.md"))
+            val expectedSettings = settings.copy(outputFiles = listOf("CLAUDE.md"))
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it reports the ignored output file") {
+                    repair.ignoredOutputFiles().shouldContainExactly("../outside.md")
+                }
+            }
+        }
+
+        Given("two output files differ only by case") {
+            val caseCollisionSettings = settings.copy(outputFiles = listOf("CLAUDE.md", "claude.md"))
+            val expectedSettings = settings.copy(outputFiles = listOf("CLAUDE.md"))
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(caseCollisionSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it reports the later spelling as ignored") {
+                    repair.ignoredOutputFiles().shouldContainExactly("claude.md")
+                }
+            }
+        }
+
+        Given("an output file is beneath an earlier output file") {
+            val collidingSettings = settings.copy(outputFiles = listOf("notes.md", "notes.md/CLAUDE.md"))
+            val expectedSettings = settings.copy(outputFiles = listOf("notes.md"))
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(collidingSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it reports the later output file as ignored") {
+                    repair.ignoredOutputFiles().shouldContainExactly("notes.md/CLAUDE.md")
+                }
+            }
+        }
+
+        Given("an output file is a parent of an earlier output file") {
+            val collidingSettings = settings.copy(outputFiles = listOf("notes.md/CLAUDE.md", "notes.md"))
+            val expectedSettings = settings.copy(outputFiles = listOf("notes.md/CLAUDE.md"))
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(collidingSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it reports the later output file as ignored") {
+                    repair.ignoredOutputFiles().shouldContainExactly("notes.md")
+                }
+            }
+        }
+
+        Given("an output file is beneath an earlier output file spelled in another case") {
+            val collidingSettings = settings.copy(outputFiles = listOf("NOTES.md", "notes.md/CLAUDE.md"))
+            val expectedSettings = settings.copy(outputFiles = listOf("NOTES.md"))
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(collidingSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it reports the later output file as ignored") {
+                    repair.ignoredOutputFiles().shouldContainExactly("notes.md/CLAUDE.md")
+                }
+            }
+        }
+
+        Given("every output file is invalid") {
+            val unsafeSettings = settings.copy(outputFiles = listOf("../outside.md", ".git/notes.md"))
+            val expectedSettings = settings.copy(outputFiles = null)
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it reports each ignored output file") {
+                    repair.ignoredOutputFiles().shouldContainExactly("../outside.md", ".git/notes.md")
+                }
+            }
+        }
+
+        Given("the fragments home escapes the repository and an output file sits in the default fragments home") {
+            val unsafeSettings =
+                settings.copy(fragmentsHome = "../outside", outputFiles = listOf("fragments/notes.md", "CLAUDE.md"))
+            val expectedSettings =
+                settings.copy(
+                    fragmentsHome = RepositorySettings.DEFAULT_FRAGMENTS_HOME,
+                    outputFiles = listOf("CLAUDE.md")
+                )
+
+            When("the repository settings are repaired") {
+                val repair = repairRepositorySettings(unsafeSettings, loadoutFileLocations)
+
+                thenRepairedSettingsHaveValues(repair, expectedSettings)
+
+                Then("it checks the output files against the repaired fragments home") {
+                    repair.ignoredOutputFiles().shouldContainExactly("fragments/notes.md")
                 }
             }
         }

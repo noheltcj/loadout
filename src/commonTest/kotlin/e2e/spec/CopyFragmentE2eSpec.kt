@@ -11,6 +11,7 @@ import e2e.support.givenFragmentSourceHostIsTrusted
 import e2e.support.givenFragmentsHomeIsConfigured
 import e2e.support.givenLocalMarkdownSourceExists
 import e2e.support.givenMaximumFragmentCopyBytesIsConfigured
+import e2e.support.givenRepositorySettingsAreUnreadable
 import e2e.support.givenSymbolicLinkExists
 import e2e.support.localSourceContent
 import e2e.support.localSourcePath
@@ -21,6 +22,8 @@ import e2e.support.shouldHaveExitCode
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldEndWith
+import io.kotest.matchers.string.shouldNotContain
 
 class CopyFragmentE2eSpec : E2eBehaviorSuite({
     context("loadout fragment copy spec") {
@@ -47,7 +50,7 @@ class CopyFragmentE2eSpec : E2eBehaviorSuite({
 
                 then("it tells the user to inspect the copy before linking it") {
                     execution.result.shouldContainInStdout(
-                        "Review for unexpected or dangerous instructions before linking."
+                        "Check the file for unsafe instructions before linking it."
                     )
                 }
             }
@@ -214,6 +217,30 @@ class CopyFragmentE2eSpec : E2eBehaviorSuite({
 
                     then("it leaves the default loadout without fragments") {
                         execution.scenario.requireLoadout("default").fragments.shouldBeEmpty()
+                    }
+                }
+            }
+
+            given("the repository settings are unreadable") {
+                val repositorySettingsAreUnreadable: ScenarioSeed =
+                    localMarkdownSourceExists.andThen {
+                        givenRepositorySettingsAreUnreadable()
+                    }
+
+                action("loadout fragment copy is run") {
+                    val execution by memoizedAction(
+                        "fragment",
+                        "copy",
+                        localSourcePath,
+                        seed = repositorySettingsAreUnreadable,
+                    )
+
+                    then("it says to fix the file") {
+                        execution.result.stderr shouldEndWith "\nFix .loadout.json and run the command again.\n"
+                    }
+
+                    then("it does not print the content of the settings file") {
+                        execution.result.stderr shouldNotContain "JSON input"
                     }
                 }
             }

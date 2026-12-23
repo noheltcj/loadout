@@ -1,9 +1,10 @@
 package e2e.platform
 
 import data.platform.platformClearEnv
-import data.platform.platformIsSymbolicLink
 import data.platform.platformMkdir
+import data.platform.platformPathEntry
 import data.platform.platformSetEnv
+import domain.entity.PathEntry
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -207,6 +208,9 @@ actual fun isExecutablePath(path: String): Boolean =
         statBuffer.st_mode.toUInt() and ANY_EXECUTABLE_BIT_MASK != 0u
     }
 
+internal fun permissionsOf(path: String): String =
+    runExternalProcess("/", listOf("ls", "-l", path)).stdout.take("-rw-------".length)
+
 @OptIn(ExperimentalForeignApi::class)
 actual fun setExecutable(path: String) {
     check(chmod(path, EXECUTABLE_PERMISSION_MASK.convert()) == 0) {
@@ -289,8 +293,8 @@ private fun createTemporaryDirectoryInternal(prefix: String): String {
 
 @OptIn(ExperimentalForeignApi::class)
 private fun deleteRecursivelyInternal(path: String) {
-    // Unlink before following, so cleanup never recurses into a link target outside the sandbox.
-    if (platformIsSymbolicLink(path)) {
+    // Remove the link itself so cleanup can't delete files outside the sandbox.
+    if (platformPathEntry(path) == PathEntry.SymbolicLink) {
         check(unlink(path) == 0) { "Failed to remove symbolic link '$path'" }
         return
     }

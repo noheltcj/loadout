@@ -1,5 +1,9 @@
 package domain.entity.error
 
+import domain.entity.packaging.NonEmptyList
+import domain.policy.RepositorySettingsRepairWarning
+import domain.policy.SettingsLayer
+import domain.policy.UserSettingsRepairWarning
 import kotlinx.serialization.SerializationException
 
 sealed interface LoadoutError {
@@ -15,6 +19,26 @@ sealed interface LoadoutError {
         override val message: String,
         override val cause: Throwable? = null,
     ) : LoadoutError
+
+    data class UnreadableLocalState(
+        val path: String,
+        override val cause: Throwable? = null,
+    ) : LoadoutError {
+        override val message: String = "Could not read the local state in $path"
+    }
+
+    data class UnreadableUserSettings(
+        val path: String,
+        override val cause: Throwable? = null,
+    ) : LoadoutError {
+        override val message: String = "Could not read the user settings in $path"
+    }
+
+    data class UserConfigDirectoryNotFound(val environmentVariables: List<String>) : LoadoutError {
+        override val message: String =
+            "Cannot find a directory for user settings. " +
+                "Set ${environmentVariables.joinToString(" or ")} to an absolute path."
+    }
 
     data class LoadoutNotFound(val name: String) : LoadoutError {
         override val message: String = "Loadout '$name' not found"
@@ -70,6 +94,53 @@ sealed interface LoadoutError {
         override val cause: Throwable? = null,
     ) : LoadoutError
 
+    data class InvalidUtf8(val path: String) : LoadoutError {
+        override val message: String = "$path is not valid UTF-8"
+    }
+
+    data class UnresolvableSymbolicLink(val path: String) : LoadoutError {
+        override val message: String = "$path is a symbolic link that Loadout cannot follow"
+    }
+
+    data class FileInUse(val path: String) : LoadoutError {
+        override val message: String = "Another process is using $path"
+    }
+
+    data class MalformedGitExcludeSections(
+        val path: String,
+        val problem: String,
+    ) : LoadoutError {
+        override val message: String = "Loadout's sections in $path are malformed: $problem"
+    }
+
+    data class OutputFileChanged(val path: String) : LoadoutError {
+        override val message: String = "$path changed after Loadout inspected it"
+    }
+
+    data class GitNotStarted(val reason: String) : LoadoutError {
+        override val message: String = "Could not start Git: $reason"
+    }
+
+    data class GitCommandFailed(
+        val command: String,
+        val detail: String,
+    ) : LoadoutError {
+        override val message: String = "'$command' failed: $detail"
+    }
+
+    /**
+     * Warnings explain why a configured path may be missing from the output list.
+     * If Loadout can't determine the list, [layerToRepair] identifies the settings to fix.
+     */
+    data class AdoptionsRejected(
+        val rejections: NonEmptyList<AdoptionRejection>,
+        val repositorySettingsWarnings: List<RepositorySettingsRepairWarning> = emptyList(),
+        val userSettingsWarnings: List<UserSettingsRepairWarning> = emptyList(),
+        val layerToRepair: SettingsLayer? = null,
+    ) : LoadoutError {
+        override val message: String = rejections.toList().joinToString("\n", transform = AdoptionRejection::describe)
+    }
+
     data class SerializationError(
         override val message: String,
         override val cause: SerializationException,
@@ -82,3 +153,26 @@ sealed interface LoadoutError {
         override val message: String = "Validation error in '$field': $validationMessage"
     }
 }
+
+sealed interface AdoptionRejection {
+    val path: String
+
+    data class NotAnOutputFile(override val path: String) : AdoptionRejection
+
+    data class TrackedByGit(override val path: String) : AdoptionRejection
+
+    data class Absent(override val path: String) : AdoptionRejection
+
+    data class AlreadyManaged(override val path: String) : AdoptionRejection
+
+    data class NoLoadoutToActivate(override val path: String) : AdoptionRejection
+}
+
+private fun AdoptionRejection.describe(): String =
+    when (this) {
+        is AdoptionRejection.NotAnOutputFile -> "Cannot adopt $path because it is not an output file"
+        is AdoptionRejection.TrackedByGit -> "Cannot adopt $path because Git tracks it"
+        is AdoptionRejection.Absent -> "Cannot adopt $path because it does not exist"
+        is AdoptionRejection.AlreadyManaged -> "Cannot adopt $path because Loadout already manages it"
+        is AdoptionRejection.NoLoadoutToActivate -> "Cannot adopt $path because no loadout is active"
+    }

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Loadout Auto-Sync Hook (post-checkout)
+# Triggered on branch changes or worktree creation
+
+if [ "$3" = "0" ]; then
+  exit 0
+fi
+
+if [ -n "$LOADOUT_BIN" ]; then
+    helper_path="$LOADOUT_BIN"
+else
+    helper_path="loadout"
+    if ! command -v "$helper_path" >/dev/null 2>&1; then
+        # Git clients launched outside a shell may have a limited PATH.
+        for p in \
+            "/opt/homebrew/bin/loadout" \
+            "/usr/local/bin/loadout" \
+            "$HOME/.local/bin/loadout" \
+            "$HOME/bin/loadout" \
+            "/usr/bin/loadout"
+        do
+            if [ -x "$p" ]; then
+                helper_path="$p"
+                break
+            fi
+        done
+    fi
+fi
+
+if command -v "$helper_path" >/dev/null 2>&1; then
+    # A failed sync shouldn't fail the Git command.
+    if ! "$helper_path" sync --auto >/dev/null; then
+        echo "[Loadout] Auto-sync failed. Run 'loadout sync' manually to see errors." >&2
+    fi
+else
+    echo "[Loadout] CLI not found in PATH or common locations. Skipping auto-sync." >&2
+    echo "[Loadout] To fix, ensure 'loadout' is in your PATH or set LOADOUT_BIN." >&2
+fi
+exit 0

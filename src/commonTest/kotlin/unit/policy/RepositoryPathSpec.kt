@@ -4,9 +4,11 @@ package unit.policy
 
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
+import domain.policy.OutputFilePath
 import domain.policy.RepositoryDirectoryPath
 import domain.policy.RepositoryMarkdownPath
 import domain.policy.validateMarkdownDestination
+import domain.policy.validateOutputFilePath
 import domain.policy.validateRepositoryDirectory
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.core.spec.style.scopes.BehaviorSpecWhenContainerScope
@@ -106,6 +108,55 @@ class RepositoryPathSpec : BehaviorSpec({
         }
     }
 
+    Given("a Markdown output file at the repository root") {
+        val outputFile = "CLAUDE.md"
+
+        When("the path is validated as an output file") {
+            val validation = validateOutputFilePath(outputFile, "output-files")
+
+            Then("it preserves the repository-relative output file") {
+                validation.acceptedPath<OutputFilePath>().value shouldBe outputFile
+            }
+        }
+    }
+
+    Given("a Markdown output file inside a hidden agent directory") {
+        val outputFile = ".github/copilot-instructions.md"
+        val field = "output-files"
+
+        When("the path is validated as an output file") {
+            val validation = validateOutputFilePath(outputFile, field)
+
+            Then("it accepts the hidden parent directory") {
+                validation.acceptedPath<OutputFilePath>().value shouldBe outputFile
+            }
+        }
+
+        Given("the path uses Windows separators") {
+            val windowsPath = outputFile.replace('/', '\\')
+
+            When("the path is validated as an output file") {
+                val validation = validateOutputFilePath(windowsPath, field)
+
+                Then("it normalizes output file separators") {
+                    validation.acceptedPath<OutputFilePath>().value shouldBe outputFile
+                }
+            }
+        }
+
+        Given("the Markdown extension uses uppercase letters") {
+            val uppercasePath = outputFile.removeSuffix(".md") + ".MD"
+
+            When("the path is validated as an output file") {
+                val validation = validateOutputFilePath(uppercasePath, field)
+
+                Then("it preserves the valid uppercase extension") {
+                    validation.acceptedPath<OutputFilePath>().value shouldBe uppercasePath
+                }
+            }
+        }
+    }
+
     mapOf(
         "a blank path" to "",
         "an absolute POSIX path" to "/outside/copied.md",
@@ -132,6 +183,53 @@ class RepositoryPathSpec : BehaviorSpec({
 
                 thenPathIsRejected(validation, field, "safe relative Markdown path")
             }
+
+            When("the path is validated as an output file") {
+                val validation = validateOutputFilePath(unsafePath, field)
+
+                thenPathIsRejected(validation, field, "must be a repository-relative .md file")
+            }
+        }
+    }
+
+    mapOf(
+        "an output file without a Markdown extension" to ".cursor/rules/loadout.mdc",
+        "an output file with another Markdown extension" to "notes.markdown",
+        "an output file whose name starts with a dot" to "docs/.hidden.md",
+    ).forEach { (description, outputFile) ->
+        Given(description) {
+            val field = "output-files"
+
+            When("the path is validated as an output file") {
+                val validation = validateOutputFilePath(outputFile, field)
+
+                thenPathIsRejected(validation, field, "must be a repository-relative .md file")
+            }
+        }
+    }
+
+    Given("output files with a current-directory, a parent-directory or an empty segment") {
+        val outputFiles = listOf("./CLAUDE.md", "docs/../CLAUDE.md", "docs//guide.md")
+        val field = "output-files"
+
+        When("the paths are validated as output files") {
+            val validations = outputFiles.map { outputFile -> validateOutputFilePath(outputFile, field) }
+
+            Then("it rejects each and names the segments that are not allowed") {
+                validations.forEach { validation ->
+                    validation.rejection().validationMessage shouldContain "without './', '../' or '//'"
+                }
+            }
+        }
+    }
+
+    Given("an output file whose directory name contains a space") {
+        val field = "output-files"
+
+        When("the path is validated as an output file") {
+            val validation = validateOutputFilePath("my docs/guide.md", field)
+
+            thenPathIsRejected(validation, field, "Names use only letters, digits, '.', '_' and '-'")
         }
     }
 

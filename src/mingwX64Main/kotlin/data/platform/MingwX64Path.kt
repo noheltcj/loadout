@@ -1,11 +1,16 @@
 package data.platform
 
+import domain.entity.PathEntry
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toKString
 import platform.windows.CloseHandle
 import platform.windows.CreateFileW
+import platform.windows.ERROR_FILE_NOT_FOUND
+import platform.windows.ERROR_PATH_NOT_FOUND
+import platform.windows.FILE_ATTRIBUTE_DEVICE
+import platform.windows.FILE_ATTRIBUTE_DIRECTORY
 import platform.windows.FILE_ATTRIBUTE_REPARSE_POINT
 import platform.windows.FILE_FLAG_BACKUP_SEMANTICS
 import platform.windows.FILE_NAME_NORMALIZED
@@ -14,16 +19,33 @@ import platform.windows.FILE_SHARE_READ
 import platform.windows.FILE_SHARE_WRITE
 import platform.windows.GetFileAttributesW
 import platform.windows.GetFinalPathNameByHandleW
+import platform.windows.GetLastError
 import platform.windows.INVALID_FILE_ATTRIBUTES
 import platform.windows.INVALID_HANDLE_VALUE
 import platform.windows.OPEN_EXISTING
 import platform.windows.WCHARVar
 
 @OptIn(ExperimentalForeignApi::class)
-internal actual fun platformIsSymbolicLink(path: String): Boolean {
+internal actual fun platformPathEntry(path: String): PathEntry? {
     val attributes = GetFileAttributesW(path)
-    return attributes != INVALID_FILE_ATTRIBUTES &&
-        (attributes and FILE_ATTRIBUTE_REPARSE_POINT.toUInt()) != 0u
+
+    return when {
+        attributes == INVALID_FILE_ATTRIBUTES ->
+            PathEntry.Absent.takeIf { GetLastError().toInt() in listOf(ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND) }
+
+        attributes and FILE_ATTRIBUTE_REPARSE_POINT.toUInt() != 0u -> PathEntry.SymbolicLink
+        attributes and FILE_ATTRIBUTE_DIRECTORY.toUInt() != 0u -> PathEntry.Directory
+        attributes and FILE_ATTRIBUTE_DEVICE.toUInt() != 0u -> PathEntry.Other
+        else -> PathEntry.RegularFile
+    }
+}
+
+internal actual fun platformIsSameFile(
+    firstPath: String,
+    secondPath: String,
+): Boolean {
+    val firstCanonicalPath = platformCanonicalPath(firstPath)
+    return firstCanonicalPath != null && firstCanonicalPath == platformCanonicalPath(secondPath)
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -60,4 +82,4 @@ internal actual fun platformCanonicalPath(path: String): String? =
         }
     }
 
-private const val WINDOWS_MAX_PATH_LENGTH = 32_768
+internal const val WINDOWS_MAX_PATH_LENGTH = 32_768

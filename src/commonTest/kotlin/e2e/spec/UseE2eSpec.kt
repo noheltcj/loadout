@@ -2,29 +2,32 @@
 
 package e2e.spec
 
+import cli.Constants
 import e2e.support.E2eBehaviorSuite
 import e2e.support.ScenarioSeed
 import e2e.support.action
 import e2e.support.andThen
+import e2e.support.claudeFilePath
 import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
 import e2e.support.givenCurrentLoadoutIsSet
+import e2e.support.givenDirectoryIsReadOnly
 import e2e.support.givenValidLoadout
+import e2e.support.requireWorkspaceFile
 import e2e.support.secondFragmentContent
 import e2e.support.secondFragmentPath
 import e2e.support.shouldContainInOutput
+import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
 import e2e.support.shouldHaveExitCode
 import e2e.support.shouldHaveGeneratedBody
-import e2e.support.shouldHaveGeneratedBodyInDirectory
 import e2e.support.shouldHaveGeneratedFiles
+import e2e.support.shouldHaveNoBackups
 import e2e.support.shouldNotHaveGeneratedFiles
 import io.kotest.matchers.nulls.shouldBeNull
-
-private data class OutputDirectoryCapture(
-    val outputDirectory: String,
-)
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 
 class UseE2eSpec : E2eBehaviorSuite({
     context("loadout use spec") {
@@ -83,8 +86,58 @@ class UseE2eSpec : E2eBehaviorSuite({
                     execution.scenario.readRepositorySettings().shouldBeNull()
                 }
 
-                then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md to the default output directory") {
+                then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
                     execution.scenario.shouldHaveGeneratedFiles()
+                }
+            }
+
+            given("a directory occupies the local state path") {
+                val localStatePathIsDirectory: ScenarioSeed =
+                    validLoadout.andThen {
+                        createWorkspaceDirectory(Constants.LOCAL_LOADOUT_STATE_FILE)
+                    }
+
+                action("loadout use is run") {
+                    val execution by memoizedAction("use", "alpha", seed = localStatePathIsDirectory)
+
+                    then("it reports that it could not back up the local state") {
+                        execution.result.shouldContainInStderr(
+                            "Could not back up .loadout.local.json, so no output files were changed: "
+                        )
+                    }
+
+                    then("it does not write CLAUDE.md, AGENTS.md, or GEMINI.md") {
+                        execution.scenario.shouldNotHaveGeneratedFiles()
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
+                }
+            }
+
+            given("the workspace directory is read-only") {
+                val workspaceIsReadOnly: ScenarioSeed =
+                    validLoadout.andThen {
+                        givenDirectoryIsReadOnly(".")
+                    }
+
+                action("loadout use is run") {
+                    val execution by memoizedAction("use", "alpha", seed = workspaceIsReadOnly)
+
+                    then("it reports the failed save once") {
+                        execution.result.stderr.lines().count { line ->
+                            line.startsWith("Failed to write local state file: Cannot write file: .loadout.local.json")
+                        } shouldBe 1
+                    }
+
+                    then("it reports that no output files were changed") {
+                        execution.result.shouldContainInStderr("No output files were changed.\n")
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
                 }
             }
 
@@ -121,34 +174,27 @@ class UseE2eSpec : E2eBehaviorSuite({
                     }
                 }
             }
+        }
 
-            action("loadout use is run with --output and a custom directory") {
-                val execution by memoizedCapturedExecution(
-                    seed = validLoadout,
-                    capture = {
-                        OutputDirectoryCapture(outputDirectory = createCustomOutputDirectory())
-                    },
-                ) { captured ->
-                    runCommand("use", "alpha", "--output", captured.outputDirectory)
+        given("the current loadout has the same content as the specified loadout") {
+            val currentLoadoutMatchesSpecifiedContent: ScenarioSeed = {
+                givenCurrentLoadoutIsSet(name = "alpha")
+                givenValidLoadout(name = "clone", fragments = listOf(firstFragmentPath to firstFragmentContent))
+            }
+
+            action("loadout use is run") {
+                val execution by memoizedAction("use", "clone", seed = currentLoadoutMatchesSpecifiedContent)
+
+                then("it names the specified loadout in the header") {
+                    execution.scenario.requireWorkspaceFile(claudeFilePath) shouldContain "<!-- Loadout: clone -->"
                 }
 
-                then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md to the requested directory") {
-                    execution.scenario.shouldHaveGeneratedFiles(directory = execution.captured.outputDirectory)
+                then("it keeps the composed body") {
+                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
                 }
 
-                then("it writes the expected composed body to the requested directory") {
-                    execution.scenario.shouldHaveGeneratedBodyInDirectory(
-                        execution.captured.outputDirectory,
-                        firstFragmentContent,
-                    )
-                }
-
-                then("it marks that loadout as current") {
-                    execution.scenario.shouldHaveActiveLoadoutName("alpha")
-                }
-
-                then("it does not write repository settings") {
-                    execution.scenario.readRepositorySettings().shouldBeNull()
+                then("it creates no backup") {
+                    execution.scenario.shouldHaveNoBackups()
                 }
             }
         }

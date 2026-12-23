@@ -2,26 +2,36 @@
 
 package e2e.spec
 
-import cli.Constants
 import domain.entity.RepositorySettings
 import e2e.support.E2eBehaviorSuite
 import e2e.support.ScenarioSeed
 import e2e.support.action
 import e2e.support.andThen
 import e2e.support.architectFragmentPath
+import e2e.support.claudeFilePath
 import e2e.support.givenGitRepositoryExists
+import e2e.support.givenHookScriptExists
+import e2e.support.givenLoadoutBinaryIsMissing
+import e2e.support.givenLoadoutBinaryIsOnlyInHomeLocalBin
+import e2e.support.givenLoadoutBinaryIsOnlyOnThePath
+import e2e.support.givenOutputFileWasEdited
+import e2e.support.postCheckoutHookPath
+import e2e.support.postMergeHookPath
+import e2e.support.requireWorkspaceFile
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldHaveExitCode
 import e2e.support.shouldHaveGeneratedFiles
 import io.kotest.matchers.shouldBe
-import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+
+private const val INITIAL_FRAGMENT_CONTENT = "## Initial Architect\n\nInitial hook sync guidance"
 
 class HookE2eSpec : E2eBehaviorSuite({
     context("loadout hook auto-sync spec") {
         val initializedSharedGitRepository: ScenarioSeed = {
             givenGitRepositoryExists()
             runCommand("init")
-            writeWorkspaceFile(architectFragmentPath, "## Initial Architect\n\nInitial hook sync guidance")
+            writeWorkspaceFile(architectFragmentPath, INITIAL_FRAGMENT_CONTENT)
             runCommand("fragment", "link", architectFragmentPath, "--to", "default")
             runCommand("sync")
             writeWorkspaceFile("tracked.txt", "tracked\n")
@@ -45,7 +55,7 @@ class HookE2eSpec : E2eBehaviorSuite({
 
                 then("it records the resolved current loadout in the new worktree config") {
                     val worktreeDirectory = execution.scenario.workspacePath("worktrees/prompt-sync")
-                    execution.scenario.readLocalLoadoutStateFromDirectory(worktreeDirectory)?.activeLoadoutName shouldBe
+                    execution.scenario.readLocalLoadoutState(worktreeDirectory).activeLoadoutName shouldBe
                         "default"
                 }
             }
@@ -66,7 +76,7 @@ class HookE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it refreshes the generated prompt files for the checked out branch") {
-                        execution.scenario.readGeneratedBody(Constants.CLAUDE_MD) shouldBe updatedContent
+                        execution.scenario.readGeneratedBody(claudeFilePath) shouldBe updatedContent
                     }
                 }
             }
@@ -87,23 +97,29 @@ class HookE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it refreshes the generated prompt files after the merge") {
-                        execution.scenario.readGeneratedBody(Constants.CLAUDE_MD) shouldBe mergedContent
+                        execution.scenario.readGeneratedBody(claudeFilePath) shouldBe mergedContent
                     }
                 }
             }
 
-            action("git checkout is run for a tracked file only") {
-                val execution by memoizedExecution(seed = initializedSharedGitRepository) {
-                    deleteWorkspaceFile(Constants.CLAUDE_MD)
-                    runGit("checkout", "HEAD", "--", "tracked.txt")
-                }
+            given("CLAUDE.md was deleted") {
+                val claudeFileWasDeleted: ScenarioSeed =
+                    initializedSharedGitRepository.andThen {
+                        deleteWorkspaceFile(claudeFilePath)
+                    }
 
-                then("it exits with result 0") {
-                    execution.result.shouldHaveExitCode(0)
-                }
+                action("git checkout is run for a tracked file only") {
+                    val execution by memoizedExecution(seed = claudeFileWasDeleted) {
+                        runGit("checkout", "HEAD", "--", "tracked.txt")
+                    }
 
-                then("it does not regenerate prompt files for a file checkout event") {
-                    execution.scenario.readGeneratedFile(Constants.CLAUDE_MD) shouldBe null
+                    then("it exits with result 0") {
+                        execution.result.shouldHaveExitCode(0)
+                    }
+
+                    then("it does not regenerate prompt files for a file checkout event") {
+                        execution.scenario.readGeneratedFile(claudeFilePath) shouldBe null
+                    }
                 }
             }
         }
@@ -128,39 +144,141 @@ class HookE2eSpec : E2eBehaviorSuite({
                 then("it reports one concise hook failure diagnostic") {
                     execution.result.shouldContainInStderr("missing")
                 }
+
+                then("it points to the messages that sync already printed") {
+                    execution.result.shouldContainInStderr(
+                        "Loadout 'missing' not found\n[Loadout] Auto-sync did not finish. See the messages above.\n"
+                    )
+                }
             }
         }
 
-        given("a shared git repository whose hook helper cannot be executed") {
-            val sharedGitRepositoryWithBrokenHookHelper: ScenarioSeed =
+        given("a shared git repository on a branch without the launchers") {
+            val launchersAreMissing: ScenarioSeed =
                 initializedSharedGitRepository.andThen {
-                    runGit("config", "core.hooksPath", ".githooks").shouldHaveExitCode(0)
-                    writeWorkspaceFile(
-                        ".githooks/post-checkout",
-                        """
-                        #!/bin/sh
-                        /path/that/does/not/exist sync --auto >/dev/null 2>&1 || {
-                          echo "Loadout hook failed: helper executable not found" >&2
-                          exit 0
-                        }
-                        """.trimIndent()
-                    )
-                    setWorkspaceFileExecutable(".githooks/post-checkout")
+                    deleteWorkspaceFile(postCheckoutHookPath)
+                    deleteWorkspaceFile(postMergeHookPath)
+                    commitAllFiles("remove the launchers")
                 }
 
-            action("git switch is run") {
-                val execution by memoizedExecution(
-                    seed = sharedGitRepositoryWithBrokenHookHelper
-                ) {
-                    runGit("switch", "-c", "broken-helper")
+            action("git switches to a new branch") {
+                val execution by memoizedExecution(seed = launchersAreMissing) {
+                    runGit("switch", "-c", "without-launchers")
                 }
 
-                then("it preserves git success") {
+                then("it exits with result 0") {
                     execution.result.shouldHaveExitCode(0)
                 }
 
-                then("it surfaces the helper execution failure") {
-                    execution.result.stderr.shouldContain("Loadout hook failed: helper executable not found")
+                then("it prints nothing about Loadout") {
+                    execution.result.output.lowercase() shouldNotContain "loadout"
+                }
+            }
+        }
+
+        given("a shared git repository whose LOADOUT_BIN names a missing file") {
+            val loadoutBinaryIsMissing: ScenarioSeed =
+                initializedSharedGitRepository.andThen {
+                    givenLoadoutBinaryIsMissing("/missing/loadout")
+                }
+
+            action("git switches to a new branch") {
+                val execution by memoizedExecution(seed = loadoutBinaryIsMissing) {
+                    runGit("switch", "-c", "missing-binary")
+                }
+
+                then("it exits with result 0") {
+                    execution.result.shouldHaveExitCode(0)
+                }
+
+                then("it names the missing file and how to fix it") {
+                    execution.result.shouldContainInStderr(
+                        "[Loadout] Could not find '/missing/loadout', so the output files were not synced.\n" +
+                            "[Loadout] Add 'loadout' to your PATH, or set LOADOUT_BIN to its absolute path.\n"
+                    )
+                }
+            }
+        }
+
+        given("a shared git repository with loadout on the PATH, no LOADOUT_BIN and no CLAUDE.md") {
+            val loadoutIsOnlyOnThePath: ScenarioSeed =
+                initializedSharedGitRepository.andThen {
+                    givenLoadoutBinaryIsOnlyOnThePath()
+                    deleteWorkspaceFile(claudeFilePath)
+                }
+
+            action("git switches to a new branch") {
+                val execution by memoizedExecution(seed = loadoutIsOnlyOnThePath) {
+                    runGit("switch", "-c", "loadout-on-path")
+                }
+
+                then("it regenerates CLAUDE.md") {
+                    execution.scenario.readGeneratedBody(claudeFilePath) shouldBe INITIAL_FRAGMENT_CONTENT
+                }
+            }
+        }
+
+        given("a shared git repository with loadout only in ~/.local/bin and no CLAUDE.md") {
+            val loadoutIsOnlyInHomeLocalBin: ScenarioSeed =
+                initializedSharedGitRepository.andThen {
+                    givenLoadoutBinaryIsOnlyInHomeLocalBin()
+                    deleteWorkspaceFile(claudeFilePath)
+                }
+
+            action("git switches to a new branch") {
+                val execution by memoizedExecution(seed = loadoutIsOnlyInHomeLocalBin) {
+                    runGit("switch", "-c", "loadout-in-home")
+                }
+
+                then("it regenerates CLAUDE.md") {
+                    execution.scenario.readGeneratedBody(claudeFilePath) shouldBe INITIAL_FRAGMENT_CONTENT
+                }
+            }
+        }
+
+        given("a shared git repository whose post-checkout launcher fails") {
+            val launcherFails: ScenarioSeed =
+                initializedSharedGitRepository.andThen {
+                    givenHookScriptExists(postCheckoutHookPath, "#!/bin/sh\nexit 1\n")
+                }
+
+            action("git switches to a new branch") {
+                val execution by memoizedExecution(seed = launcherFails) {
+                    runGit("switch", "-c", "failing-launcher")
+                }
+
+                then("it exits with result 0") {
+                    execution.result.shouldHaveExitCode(0)
+                }
+            }
+        }
+
+        given("a feature branch changes the fragment and CLAUDE.md was edited") {
+            val syncWillBeBlocked: ScenarioSeed =
+                initializedSharedGitRepository.andThen {
+                    runGit("switch", "-c", "feature").shouldHaveExitCode(0)
+                    writeWorkspaceFile(architectFragmentPath, "## Feature Architect")
+                    commitAllFiles("feature fragment update")
+                    runGit("switch", "-").shouldHaveExitCode(0)
+                    givenOutputFileWasEdited(claudeFilePath)
+                }
+
+            action("git merges the feature branch") {
+                val execution by memoizedCapturedExecution(
+                    seed = syncWillBeBlocked,
+                    capture = { requireWorkspaceFile(claudeFilePath) },
+                ) { runGit("merge", "--no-edit", "feature") }
+
+                then("it exits with result 0") {
+                    execution.result.shouldHaveExitCode(0)
+                }
+
+                then("it reports the conflict") {
+                    execution.result.shouldContainInStderr("CLAUDE.md: it was edited after Loadout generated it")
+                }
+
+                then("it preserves the edit") {
+                    execution.scenario.requireWorkspaceFile(claudeFilePath) shouldBe execution.captured
                 }
             }
         }

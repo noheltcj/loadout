@@ -308,6 +308,18 @@ class CreateE2eSpec : E2eBehaviorSuite({
                 }
             }
 
+            action("loadout create is run with a name that starts with a hyphen") {
+                val execution by memoizedAction("create", "--", "-alpha", seed = workspaceWithNoLoadouts)
+
+                then("it outputs the validation error") {
+                    execution.result.shouldContainInOutput("must not start with a hyphen")
+                }
+
+                then("it does not create the loadout definition") {
+                    execution.scenario.readLoadout("-alpha").shouldBeNull()
+                }
+            }
+
             action("loadout create is run with an empty name") {
                 val execution by memoizedAction("create", "", seed = workspaceWithNoLoadouts)
 

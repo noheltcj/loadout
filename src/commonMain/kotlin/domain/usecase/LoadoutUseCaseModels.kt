@@ -1,14 +1,7 @@
 package domain.usecase
 
 import domain.entity.Loadout
-
-sealed interface LoadoutOutputTarget {
-    data object StandardOutput : LoadoutOutputTarget
-
-    data class FileSystem(
-        val outputPaths: List<String>,
-    ) : LoadoutOutputTarget
-}
+import domain.entity.error.LoadoutError
 
 sealed interface CurrentLoadoutSelection {
     data object None : CurrentLoadoutSelection
@@ -29,6 +22,12 @@ inline fun <T> CurrentLoadoutSelection.fold(
 
 sealed interface LoadoutSyncState {
     data object NoCurrentLoadout : LoadoutSyncState
-    data object Synchronized : LoadoutSyncState
-    data object OutOfSync : LoadoutSyncState
+
+    data class UnreadableLocalState(
+        val error: LoadoutError.UnreadableLocalState,
+    ) : LoadoutSyncState
+
+    data class Active(
+        val nextActivation: PreparedLoadoutActivation,
+    ) : LoadoutSyncState
 }

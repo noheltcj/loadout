@@ -1,6 +1,7 @@
 package data.repository
 
 import data.filesystem.CanonicalPathResolver
+import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.policy.AuthorizedRepositoryFilePath
@@ -13,20 +14,29 @@ class FileSystemFragmentDestinationRepository(
     private val pathResolver: CanonicalPathResolver,
 ) : FragmentDestinationRepository {
     /**
-     * Both the fragments home and the nearest existing destination ancestor must resolve inside the
-     * repository. When the fragments home already exists, the destination must also resolve below that
-     * exact canonical directory.
+     * Resolve links before checking that the fragments directory and the destination's closest existing parent
+     * are both inside the repository. If the fragments directory exists, the destination must also stay inside it.
      */
     override fun authorizeDestination(
         fragmentsHome: RepositoryDirectoryPath,
         destination: RepositoryMarkdownPath,
     ): Result<AuthorizedRepositoryFilePath, LoadoutError> {
         val destinationPath = "${fragmentsHome.value}/${destination.value}"
-        if (pathResolver.isSymbolicLink(destinationPath)) {
-            return unsafeDestination(destinationPath)
-        }
 
-        return resolveCanonicalPath(".").flatMap { repositoryRoot ->
+        return pathResolver.entryAt(destinationPath).flatMap { entry ->
+            if (entry == PathEntry.SymbolicLink) {
+                unsafeDestination(destinationPath)
+            } else {
+                authorizeWithinRepository(destinationPath, fragmentsHome)
+            }
+        }
+    }
+
+    private fun authorizeWithinRepository(
+        destinationPath: String,
+        fragmentsHome: RepositoryDirectoryPath,
+    ): Result<AuthorizedRepositoryFilePath, LoadoutError> =
+        resolveCanonicalPath(".").flatMap { repositoryRoot ->
             resolveCanonicalPath(nearestExistingAncestor(fragmentsHome.value)).flatMap { fragmentsAncestor ->
                 if (!isPathWithin(fragmentsAncestor, repositoryRoot)) {
                     unsafeDestination(destinationPath)
@@ -39,7 +49,6 @@ class FileSystemFragmentDestinationRepository(
                 }
             }
         }
-    }
 
     private fun authorizeDestinationAncestor(
         destinationPath: String,

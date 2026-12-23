@@ -70,7 +70,7 @@ private class ObservedResponseBody(
     val bytesRead: Long get() = bytesReadBeforeCancellation ?: channel.totalBytesRead
 
     override fun cancel(cause: Throwable?) {
-        // CountedByteReadChannel clears unread buffered bytes on cancellation; snapshot actual consumption first.
+        // Measure consumption before cancellation clears unread bytes from CountedByteReadChannel.
         if (bytesReadBeforeCancellation == null) bytesReadBeforeCancellation = channel.totalBytesRead
         channel.cancel(cause)
     }

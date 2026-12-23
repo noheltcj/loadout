@@ -36,6 +36,13 @@ kotlin {
 
     mingwX64().configureBinaries()
 
+    listOf(macosX64(), macosArm64(), linuxArm64(), linuxX64()).forEach { target ->
+        target.compilations.named("main") {
+            cinterops.register("childProcess")
+            cinterops.register("fileLock")
+        }
+    }
+
     sourceSets {
         val commonMain by getting {
             dependencies {
@@ -43,6 +50,7 @@ kotlin {
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
                 implementation("io.ktor:ktor-client-core:$ktorVersion")
+                implementation("org.kotlincrypto.hash:sha2:0.7.0")
             }
         }
 
@@ -62,6 +70,10 @@ kotlin {
             dependsOn(commonTest)
         }
 
+        val posixTest by registering {
+            dependsOn(nativeTest.get())
+        }
+
         // Ktor's CIO engine has no TLS support on Kotlin/Native.
         val appleMain by registering {
             dependsOn(nativeMain.get())
@@ -77,19 +89,23 @@ kotlin {
             }
         }
 
-        val linuxX64Main by extending(curlMain)
-        val linuxArm64Main by extending(curlMain)
+        val posixMain by registering {
+            dependsOn(nativeMain.get())
+        }
 
-        val macosX64Main by extending(appleMain)
-        val macosArm64Main by extending(appleMain)
+        val linuxX64Main by extending(curlMain) { dependsOn(posixMain.get()) }
+        val linuxArm64Main by extending(curlMain) { dependsOn(posixMain.get()) }
+
+        val macosX64Main by extending(appleMain) { dependsOn(posixMain.get()) }
+        val macosArm64Main by extending(appleMain) { dependsOn(posixMain.get()) }
 
         val mingwX64Main by extending(curlMain)
 
-        val linuxX64Test by extending(nativeTest)
-        val linuxArm64Test by extending(nativeTest)
+        val linuxX64Test by extending(posixTest)
+        val linuxArm64Test by extending(posixTest)
 
-        val macosX64Test by extending(nativeTest)
-        val macosArm64Test by extending(nativeTest)
+        val macosX64Test by extending(posixTest)
+        val macosArm64Test by extending(posixTest)
 
         val mingwX64Test by extending(nativeTest)
     }
@@ -200,7 +216,6 @@ data class HostBinarySpec(
 
 private val POSIX_HELPER_SCRIPT_NAME = "loadout-e2e-helper.sh"
 private val WINDOWS_HELPER_SCRIPT_NAME = "loadout-e2e-helper.cmd"
-private val LOADOUT_BIN_ENVIRONMENT_VARIABLE = "LOADOUT_BIN"
 private val LOADOUT_E2E_BINARY_PATH_ENVIRONMENT_VARIABLE = "LOADOUT_E2E_BINARY_PATH"
 private val LOADOUT_E2E_HELPER_PATH_ENVIRONMENT_VARIABLE = "LOADOUT_E2E_HELPER_PATH"
 
@@ -258,7 +273,6 @@ val e2eHelperScript =
 
 tasks.withType<KotlinNativeTest>().configureEach {
     dependsOn("linkDebugExecutable${hostBinarySpec.targetTaskSuffix}")
-    environment(LOADOUT_BIN_ENVIRONMENT_VARIABLE, e2eHelperScript.asFile.absolutePath)
     environment(LOADOUT_E2E_BINARY_PATH_ENVIRONMENT_VARIABLE, hostMainExecutable.get().asFile.absolutePath)
     environment(LOADOUT_E2E_HELPER_PATH_ENVIRONMENT_VARIABLE, e2eHelperScript.asFile.absolutePath)
 }

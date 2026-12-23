@@ -1,18 +1,31 @@
 package domain.policy
 
+import domain.entity.LoadoutFileLocations
 import domain.entity.RepositorySettings
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
-fun validateRepositorySettings(settings: RepositorySettings): Result<RepositorySettings, LoadoutError> =
+/**
+ * Validate the fragments directory first. Changing it could put an existing output file inside it.
+ */
+fun validateRepositorySettings(
+    settings: RepositorySettings,
+    loadoutFileLocations: LoadoutFileLocations,
+): Result<RepositorySettings, LoadoutError> =
     validateFragmentsHome(settings.fragmentsHome).flatMap { validFragmentsHome ->
         validateFragmentSourceHosts(settings.trustedFragmentSourceHosts).flatMap { validHosts ->
-            validateMaximumFragmentCopyBytes(settings.maximumFragmentCopyBytes).map { validMaximumBytes ->
-                settings.copy(
-                    fragmentsHome = validFragmentsHome.value,
-                    trustedFragmentSourceHosts = validHosts,
-                    maximumFragmentCopyBytes = validMaximumBytes,
-                )
+            validateMaximumFragmentCopyBytes(settings.maximumFragmentCopyBytes).flatMap { validMaximumBytes ->
+                validateOutputFileList(
+                    outputFiles = settings.outputFiles,
+                    reservedDirectories = reservedOutputDirectories(loadoutFileLocations) + validFragmentsHome.value,
+                ).map { validOutputFiles ->
+                    settings.copy(
+                        fragmentsHome = validFragmentsHome.value,
+                        trustedFragmentSourceHosts = validHosts,
+                        maximumFragmentCopyBytes = validMaximumBytes,
+                        outputFiles = validOutputFiles,
+                    )
+                }
             }
         }
     }
@@ -20,27 +33,90 @@ fun validateRepositorySettings(settings: RepositorySettings): Result<RepositoryS
 data class RepositorySettingsRepair(
     val settings: RepositorySettings,
     val warnings: List<RepositorySettingsRepairWarning>,
-)
+) {
+    val fragmentsHome: FragmentsHomeReading
+        get() =
+            when {
+                warnings.reportUnreadableSettings -> FragmentsHomeReading.Unknown
+                warnings.any { it is RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored } ->
+                    FragmentsHomeReading.Unknown
+
+                else -> FragmentsHomeReading.Known(settings.fragmentsHome)
+            }
+
+    val outputFiles: OutputFilesReading
+        get() {
+            val listIsUnknown =
+                warnings.reportUnreadableSettings ||
+                    warnings.any { warning ->
+                        warning is RepositorySettingsRepairWarning.InvalidOutputFileIgnored ||
+                            warning is RepositorySettingsRepairWarning.EmptyOutputFileListIgnored
+                    }
+
+            return if (listIsUnknown) {
+                readUnknownOutputFiles(settings.outputFiles, layerToRepair = SettingsLayer.Repository)
+            } else {
+                readKnownOutputFiles(settings.outputFiles)
+            }
+        }
+}
+
+sealed interface FragmentsHomeReading {
+    data class Known(val path: String) : FragmentsHomeReading
+
+    /** The fallback directory may differ from the one the user configured. */
+    data object Unknown : FragmentsHomeReading
+}
+
+val List<RepositorySettingsRepairWarning>.reportUnreadableSettings: Boolean
+    get() = any { warning -> warning is RepositorySettingsRepairWarning.UnreadableSettingsIgnored }
 
 sealed interface RepositorySettingsRepairWarning {
+    data class UnreadableSettingsIgnored(
+        val error: LoadoutError.RepairableRepositorySettingsError,
+    ) : RepositorySettingsRepairWarning
+
     data class UnreadableSettingsReplaced(
         val error: LoadoutError.RepairableRepositorySettingsError,
     ) : RepositorySettingsRepairWarning
 
+    data class InvalidFragmentsHomeIgnored(val invalidFragmentsHome: String) : RepositorySettingsRepairWarning
+
     data class InvalidFragmentsHomeReplaced(val invalidFragmentsHome: String) : RepositorySettingsRepairWarning
+
+    data class InvalidTrustedHostIgnored(val invalidHost: String) : RepositorySettingsRepairWarning
 
     data class InvalidTrustedHostRemoved(val invalidHost: String) : RepositorySettingsRepairWarning
 
+    data class InvalidCopyLimitIgnored(val invalidMaximumBytes: Int) : RepositorySettingsRepairWarning
+
     data class InvalidCopyLimitReplaced(val invalidMaximumBytes: Int) : RepositorySettingsRepairWarning
+
+    data object EmptyOutputFileListIgnored : RepositorySettingsRepairWarning
+
+    data object EmptyOutputFileListRemoved : RepositorySettingsRepairWarning
+
+    data class InvalidOutputFileIgnored(
+        val invalidOutputFile: String,
+        val error: LoadoutError.ValidationError,
+    ) : RepositorySettingsRepairWarning
+
+    data class InvalidOutputFileRemoved(
+        val invalidOutputFile: String,
+        val error: LoadoutError.ValidationError,
+    ) : RepositorySettingsRepairWarning
 }
 
-fun repairRepositorySettings(settings: RepositorySettings): RepositorySettingsRepair {
+fun repairRepositorySettings(
+    settings: RepositorySettings,
+    loadoutFileLocations: LoadoutFileLocations,
+): RepositorySettingsRepair {
     val warnings = mutableListOf<RepositorySettingsRepairWarning>()
     val fragmentsHome =
         validateFragmentsHome(settings.fragmentsHome).fold(
             onSuccess = { it.value },
             onError = {
-                warnings += RepositorySettingsRepairWarning.InvalidFragmentsHomeReplaced(settings.fragmentsHome)
+                warnings += RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored(settings.fragmentsHome)
                 RepositorySettings.DEFAULT_FRAGMENTS_HOME
             },
         )
@@ -49,7 +125,7 @@ fun repairRepositorySettings(settings: RepositorySettings): RepositorySettingsRe
             validateFragmentSourceHost(host).fold(
                 onSuccess = { it },
                 onError = {
-                    warnings += RepositorySettingsRepairWarning.InvalidTrustedHostRemoved(host)
+                    warnings += RepositorySettingsRepairWarning.InvalidTrustedHostIgnored(host)
                     null
                 },
             )
@@ -58,10 +134,28 @@ fun repairRepositorySettings(settings: RepositorySettings): RepositorySettingsRe
         validateMaximumFragmentCopyBytes(settings.maximumFragmentCopyBytes).fold(
             onSuccess = { it },
             onError = {
-                warnings += RepositorySettingsRepairWarning.InvalidCopyLimitReplaced(settings.maximumFragmentCopyBytes)
+                warnings += RepositorySettingsRepairWarning.InvalidCopyLimitIgnored(settings.maximumFragmentCopyBytes)
                 RepositorySettings.DEFAULT_MAXIMUM_FRAGMENT_COPY_BYTES
             },
         )
+    val outputFiles =
+        settings.outputFiles?.let { configuredOutputFiles ->
+            val repair =
+                repairOutputFileList(
+                    configuredOutputFiles,
+                    reservedOutputDirectories(loadoutFileLocations) + fragmentsHome
+                )
+            if (configuredOutputFiles.isEmpty()) {
+                warnings += RepositorySettingsRepairWarning.EmptyOutputFileListIgnored
+            }
+            repair.rejections.forEach { rejection ->
+                warnings += RepositorySettingsRepairWarning.InvalidOutputFileIgnored(
+                    rejection.outputFile,
+                    rejection.error
+                )
+            }
+            repair.outputFiles.map(OutputFilePath::value).ifEmpty { null }
+        }
 
     return RepositorySettingsRepair(
         settings =
@@ -69,6 +163,7 @@ fun repairRepositorySettings(settings: RepositorySettings): RepositorySettingsRe
             fragmentsHome = fragmentsHome,
             trustedFragmentSourceHosts = trustedHosts,
             maximumFragmentCopyBytes = maximumBytes,
+            outputFiles = outputFiles,
         ),
         warnings = warnings,
     )

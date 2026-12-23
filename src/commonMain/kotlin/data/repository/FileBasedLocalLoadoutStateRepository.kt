@@ -1,52 +1,55 @@
 package data.repository
 
-import cli.Constants
 import data.serialization.JsonSerializer
+import domain.entity.ContentDigest
+import domain.entity.LoadoutFileLocations
 import domain.entity.LocalLoadoutState
+import domain.entity.LocalLoadoutStateReading
+import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
+import domain.entity.packaging.mapResults
+import domain.policy.reservedOutputDirectories
+import domain.policy.validateOutputFile
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
 import domain.repository.LocalLoadoutStateRepository
+import kotlinx.serialization.Serializable
+
+/** Require both fields so an unexpected JSON structure can't pass for empty state. */
+@Serializable
+private data class LocalLoadoutStateRecord(
+    val activeLoadoutName: String?,
+    val managedOutputs: Map<String, String>,
+)
 
 class FileBasedLocalLoadoutStateRepository(
     private val fileQueryRepository: FileQueryRepository,
     private val fileMutationRepository: FileMutationRepository,
     private val serializer: JsonSerializer,
+    private val loadoutFileLocations: LoadoutFileLocations,
 ) : LocalLoadoutStateRepository {
-    override fun loadLocalState(localStatePath: String?): Result<LocalLoadoutState, LoadoutError> {
-        val path = localStatePath ?: Constants.LOCAL_LOADOUT_STATE_FILE
+    private val localStateFile = loadoutFileLocations.localStateFile
 
-        return if (!fileQueryRepository.fileExists(path)) {
-            Result.Success(
-                LocalLoadoutState(
-                    activeLoadoutName = null,
-                    lastComposedContentHash = null,
-                )
-            )
+    override fun loadLocalState(): LocalLoadoutStateReading =
+        if (fileQueryRepository.entryAt(localStateFile) == Result.Success(PathEntry.Absent)) {
+            LocalLoadoutStateReading.Readable(LocalLoadoutState(activeLoadoutName = null, managedOutputs = emptyMap()))
         } else {
-            fileQueryRepository
-                .readFile(path)
-                .flatMap { content ->
-                    serializer
-                        .deserialize(content, LocalLoadoutState.serializer())
-                        .mapError { LoadoutError.ConfigurationError("Failed to parse local state: ${it.message}", it) }
-                }
+            readState().fold(
+                onSuccess = { state -> LocalLoadoutStateReading.Readable(state) },
+                onError = { cause ->
+                    LocalLoadoutStateReading.Unreadable(LoadoutError.UnreadableLocalState(localStateFile, cause))
+                },
+            )
         }
-    }
 
-    override fun saveLocalState(
-        localState: LocalLoadoutState,
-        localStatePath: String?,
-    ): Result<Unit, LoadoutError> {
-        val path = localStatePath ?: Constants.LOCAL_LOADOUT_STATE_FILE
-
-        return serializer
-            .serialize(localState, LocalLoadoutState.serializer())
+    override fun saveLocalState(localState: LocalLoadoutState): Result<Unit, LoadoutError> =
+        serializer
+            .serialize(localState.toRecord(), LocalLoadoutStateRecord.serializer())
             .mapError { LoadoutError.ConfigurationError("Failed to serialize local state: ${it.message}", it) }
             .flatMap { json ->
                 fileMutationRepository
-                    .writeFile(path, json)
+                    .replaceFile(localStateFile, json)
                     .mapError {
                         LoadoutError.ConfigurationError(
                             "Failed to write local state file: ${it.message}",
@@ -54,7 +57,27 @@ class FileBasedLocalLoadoutStateRepository(
                         )
                     }
             }
-    }
 
-    override fun getDefaultLocalStatePath(): String = Constants.LOCAL_LOADOUT_STATE_FILE
+    private fun readState(): Result<LocalLoadoutState, Throwable?> =
+        fileQueryRepository
+            .readFile(localStateFile)
+            .mapError(LoadoutError::cause)
+            .flatMap { content -> serializer.deserialize(content, LocalLoadoutStateRecord.serializer()) }
+            .flatMap(::toState)
+
+    /** Keep existing records valid even if the user moves the fragments directory. */
+    private fun toState(record: LocalLoadoutStateRecord): Result<LocalLoadoutState, Throwable?> =
+        record.managedOutputs.entries
+            .mapResults { (path, digest) ->
+                validateOutputFile(path, reservedOutputDirectories(loadoutFileLocations))
+                    .map { validPath -> validPath to ContentDigest(digest) }
+            }
+            .map { managedOutputs -> LocalLoadoutState(record.activeLoadoutName, managedOutputs.toMap()) }
+            .mapError { error -> IllegalArgumentException(error.validationMessage) }
 }
+
+private fun LocalLoadoutState.toRecord(): LocalLoadoutStateRecord =
+    LocalLoadoutStateRecord(
+        activeLoadoutName = activeLoadoutName,
+        managedOutputs = managedOutputs.entries.associate { (path, digest) -> path.value to digest.value },
+    )
