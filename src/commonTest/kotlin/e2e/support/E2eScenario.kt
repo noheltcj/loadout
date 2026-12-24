@@ -673,18 +673,25 @@ private fun isWindowsLikeHost(): Boolean =
             value.contains(".cmd", ignoreCase = true)
     }
 
-/** Returns the fragment text. Fails unless the header and the injected guidance come first. */
-fun bodyAfterGuidance(content: String): String {
-    val sections = content.normalizeLineEndings().split("\n\n", limit = 3)
-    val guidance = sections.getOrNull(1).orEmpty()
+/** Returns the fragment text. Fails unless exactly these parts of the injected guidance follow the header. */
+fun bodyAfterGuidance(
+    content: String,
+    guidance: List<GuidancePart> = listOf(GuidancePart.Usage),
+): String {
+    val sections = content.normalizeLineEndings().split("\n\n")
+    val paragraphs = sections.drop(1)
+    val writtenGuidance = paragraphs.map(::guidancePartOf).takeWhile { part -> part != null }
 
     check(sections.first().startsWith(GENERATED_OUTPUT_HEADER)) { "Expected a generated header in:\n$content" }
-    check(guidance.startsWith(usageGuidanceOpening) && '\n' !in guidance) {
-        "Expected one paragraph of injected guidance after the header in:\n$content"
+    check(writtenGuidance == guidance) {
+        "Expected the injected guidance $guidance after the header, but found $writtenGuidance in:\n$content"
     }
 
-    return sections.getOrNull(2).orEmpty()
+    return paragraphs.drop(guidance.size).joinToString("\n\n")
 }
+
+private fun guidancePartOf(paragraph: String): GuidancePart? =
+    GuidancePart.entries.find { part -> paragraph.startsWith(part.opening) && '\n' !in paragraph }
 
 private fun CliktCommandTestResult.toCommandResult(): CommandResult =
     CommandResult(

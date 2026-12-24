@@ -1,7 +1,6 @@
 package cli.di
 
 import cli.Constants
-import data.filesystem.CanonicalPathResolver
 import data.filesystem.FileLock
 import data.git.GitCommandRunner
 import data.repository.FileBasedFragmentRepository
@@ -11,6 +10,7 @@ import data.repository.FileBasedLocalLoadoutStateRepository
 import data.repository.FileBasedRepositorySettingsRepository
 import data.repository.FileBasedUserSettingsRepository
 import data.repository.FileSystemFragmentDestinationRepository
+import data.repository.FileSystemReadablePathRepository
 import data.repository.KtorRemoteFragmentSourceRepository
 import data.repository.ProcessGitIgnoreRepository
 import data.repository.ProcessGitIndexRepository
@@ -19,6 +19,7 @@ import data.repository.ProcessGitRepositoryLayoutRepository
 import data.repository.Sha256FileDigestRepository
 import data.serialization.JsonSerializer
 import domain.entity.LoadoutFileLocations
+import domain.reading.ReadTextUseCase
 import domain.repository.EnvironmentRepository
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
@@ -96,7 +97,7 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
             serializer = serializer,
         )
     val remoteFragmentSourceRepository = provideRemoteFragmentSourceRepository()
-    val fragmentDestinationRepository = FileSystemFragmentDestinationRepository(fileRepositories.pathResolver)
+    val fragmentDestinationRepository = FileSystemFragmentDestinationRepository(fileQueryRepository)
     val loadoutRepository =
         FileBasedLoadoutRepository(
             fileQueryRepository = fileQueryRepository,
@@ -325,6 +326,14 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
             remoteFragmentSourceRepository = remoteFragmentSourceRepository,
             getRepositorySettings = getRepositorySettings,
         )
+    val readText =
+        ReadTextUseCase(
+            readablePathRepository =
+            FileSystemReadablePathRepository(
+                fileQueryRepository = fileQueryRepository,
+                gitCommandRunner = gitCommandRunner,
+            ),
+        )
     val initializeLoadoutProject =
         InitializeLoadoutProjectUseCase(
             listLoadouts = listLoadouts,
@@ -365,6 +374,7 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
                 getUserSettings = getUserSettings,
                 updateUserSettings = updateUserSettings,
                 copyFragment = copyFragment,
+                readText = readText,
             )
         )
     } finally {
@@ -394,12 +404,12 @@ data class ApplicationScope(
     val getUserSettings: GetUserSettingsUseCase,
     val updateUserSettings: UpdateUserSettingsUseCase,
     val copyFragment: CopyFragmentUseCase,
+    val readText: ReadTextUseCase,
 )
 
 data class FileRepositories(
     val query: FileQueryRepository,
     val mutation: FileMutationRepository,
-    val pathResolver: CanonicalPathResolver,
 )
 
 expect fun provideFileRepositories(): FileRepositories

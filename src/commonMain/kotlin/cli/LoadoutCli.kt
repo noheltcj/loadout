@@ -1,7 +1,7 @@
 package cli
 
 import cli.commands.ConfigCommand
-import cli.commands.ReportsOutputFiles
+import cli.commands.SkipsPostCommandSyncCheck
 import cli.commands.extension.SettingsWarningGroup
 import cli.commands.extension.describe
 import cli.commands.extension.echoNextSyncWarnings
@@ -76,7 +76,7 @@ class LoadoutCli(
 
     override fun run() {
         val subcommand = currentContext.invokedSubcommand
-        if (subcommand !is ReportsOutputFiles) {
+        if (subcommand !is SkipsPostCommandSyncCheck) {
             currentContext.callOnClose {
                 val reportedWarnings = (subcommand as? ConfigCommand)?.reportedSettingsWarnings.orEmpty()
                 warnIfNotSynchronized(SettingsWarningGroup.entries - reportedWarnings)

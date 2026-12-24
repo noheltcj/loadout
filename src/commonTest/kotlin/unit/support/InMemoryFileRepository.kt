@@ -88,6 +88,8 @@ class InMemoryFileRepository(files: Map<String, String> = emptyMap()) : FileQuer
     override fun canonicalPath(path: String): Result<String, LoadoutError> =
         if (fileExists(path)) Result.Success(path) else missing(path)
 
+    override fun absolutePath(path: String): Result<String, LoadoutError> = Result.Success(path)
+
     override fun listFiles(
         directory: String,
         extension: String?,

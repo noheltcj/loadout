@@ -182,6 +182,9 @@ loadout config --user --unset-output-files
 # Leave Loadout's usage guidance out of the generated files
 loadout config --inject-guidance off
 loadout config --user --inject-guidance off
+
+# Tell agents how to read indexed documents
+loadout config --indexed-docs on
 ```
 
 ---
@@ -289,13 +292,16 @@ loadout config --user --inject-guidance off
 
 To use your own wording, turn the note off and link a fragment that says what you want.
 
+If your repository has indexed documents, you can add a [reading hint](#reading-hint-for-agents) to the note.
+
 A new release of Loadout can change the note. Your output files are then out of date until the next sync.
 
 ### Settings Files
 
 Use `loadout config` to change repository settings in `.loadout.json`. These include the default loadout, output
-files, [injected guidance](#injected-guidance), the directory for copied fragments (the *fragments home*), trusted
-hosts, and the copy size limit. In shared mode, commit this file so your team gets the same settings.
+files, [injected guidance](#injected-guidance), the [reading hint](#reading-hint-for-agents), the directory for
+copied fragments (the *fragments home*), trusted hosts, and the copy size limit. In shared mode, commit this file so
+your team gets the same settings.
 
 Use `loadout config --user` to choose your own output files or turn off injected guidance. It works even outside a
 repository. Loadout saves your preferences in `${XDG_CONFIG_HOME:-$HOME/.config}/loadout/config.json` on macOS and
@@ -446,6 +452,105 @@ run this command in the worktree. In a cloud setup script, run it after installi
 
 ```bash
 loadout sync --auto
+```
+
+---
+
+## Reading Documents
+
+A lean loadout can point to longer documents that agents read when a task needs them. `loadout read` shows what a
+document covers, then prints only the parts you select. It works on the files you already have. You don't need a
+loadout, any settings, or a network connection.
+
+Without options, it outlines a `.md` file. Each line shows the line range, heading level, and title.
+
+```bash
+loadout read docs/deployment.md
+```
+
+```text
+1:56 # Deployment
+3:30 ## Local
+12:30 ### Examples
+31:56 ## CI
+42:56 ### Examples
+```
+
+Select a section by its exact title, or use a line range when a title appears more than once. A section includes its
+subsections. You can repeat and combine both options to read several parts at once.
+
+```bash
+loadout read docs/deployment.md --section Local
+loadout read docs/deployment.md --lines 42:56
+loadout read docs/deployment.md --section Local --lines 42:56
+```
+
+Outlines and `--section` need a file with the `.md` extension. Line ranges work in any UTF-8 text file, including
+code. Both ends are included, and lines past the end of the file are left out.
+
+```bash
+loadout read src/Main.kt --lines 1:40
+```
+
+- Parts print in file order. Overlapping and adjacent parts merge into one. If separate parts remain, each one follows
+  a header such as `@@ lines 42:56 @@`, which is not in the file.
+- If any part can't be found, Loadout prints nothing to standard output, explains the problem on standard error, and
+  exits with status 1.
+- If a code fence is never closed, Loadout can't tell where sections start. The error names the line that opens the
+  fence and suggests a `--lines` command, which still works. Close the fence to read by section again.
+- The file must be inside the repository and outside its Git directory. Outside a repository, it must be inside the
+  working directory. Symbolic links can't lead anywhere else.
+
+### Adding an Index
+
+An outline lists what a document contains. An index also tells agents when to read each section and what to read first.
+Add a section titled exactly `Index`, and `loadout read docs/deployment.md` prints that section instead of the outline.
+
+```markdown
+## Index
+
+| Section | Use When | Prerequisites |
+|---|---|---|
+| [Local](#local) | Running the services on your machine. | None |
+| [CI](#ci) | Changing the pipeline. | [Local](#local) |
+```
+
+Write one row per section. Each link label must match the section's title exactly and link to its heading's anchor.
+Each indexed title must be unique in the document. Keep a section's children under one row when they belong together.
+
+Under `Prerequisites`, link to the sections to read first, or write `None`. Agents can read a section and its
+prerequisites in one call when they share a document. A prerequisite in another document needs a separate call.
+
+```bash
+loadout read docs/deployment.md --section Local --section CI
+```
+
+Run `loadout read --help` for the same formats and for ways to recover when a read fails.
+
+### Reading Hint for Agents
+
+If your repository uses indexed documents, turn on a short hint that teaches agents how to read them.
+
+```bash
+loadout config --indexed-docs on
+loadout sync
+```
+
+The hint follows the [injected guidance](#injected-guidance) in every generated file.
+
+```markdown
+Browse with `loadout read <file>`. Repeat `--section 'Exact Title'` per file for relevant sections and prerequisites. Update authored indexes when headings change.
+```
+
+The hint is off by default. The setting belongs to the repository and changes only this text. `loadout read` works the
+same either way, with or without an index.
+
+Turning injected guidance off removes the hint too. Run `loadout config` to see whether the hint will appear and which
+setting leaves it out.
+
+```text
+Injected guidance: off (your user setting)
+Reading hint: off (your user settings turn injected guidance off)
 ```
 
 ---

@@ -2,7 +2,6 @@
 
 package unit.repository
 
-import data.filesystem.CanonicalPathResolver
 import data.repository.FileSystemFragmentDestinationRepository
 import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
@@ -10,16 +9,18 @@ import domain.entity.packaging.Result
 import domain.policy.AuthorizedRepositoryFilePath
 import domain.policy.validateMarkdownDestination
 import domain.policy.validateRepositoryDirectory
+import domain.repository.FileQueryRepository
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.core.spec.style.scopes.BehaviorSpecWhenContainerScope
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import unit.support.InMemoryFileRepository
 
 private data class RepositoryFileSystem(
     private val existingPaths: Set<String>,
     private val symbolicLinks: Set<String> = emptySet(),
     private val canonicalPaths: Map<String, Result<String, LoadoutError>>,
-) : CanonicalPathResolver {
+) : FileQueryRepository by InMemoryFileRepository() {
     fun withPath(
         path: String,
         canonicalPath: String,
@@ -181,6 +182,7 @@ class FileSystemFragmentDestinationRepositorySpec : BehaviorSpec({
         mapOf(
             "the fragments home links outside the repository" to "/outside",
             "the fragments home links to a sibling with the repository name as a prefix" to "/repo-outside",
+            "the fragments home links to a sibling whose name continues with a backslash" to "/repo\\outside",
         ).forEach { (description, targetPath) ->
             Given(description) {
                 val linkedRepository = FileSystemFragmentDestinationRepository(
@@ -272,7 +274,7 @@ class FileSystemFragmentDestinationRepositorySpec : BehaviorSpec({
         }
 
         mapOf(
-            "canonical paths use Windows separators and trailing separators" to "C:\\repo\\",
+            "canonical paths have a Windows drive and trailing separators" to "C:/repo/",
             "the repository is the filesystem root" to "/",
         ).forEach { (description, canonicalRoot) ->
             Given(description) {

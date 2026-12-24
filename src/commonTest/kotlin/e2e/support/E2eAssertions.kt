@@ -162,8 +162,9 @@ fun E2eScenario.shouldNotHaveGeneratedFiles(directory: String? = null) {
 fun E2eScenario.shouldHaveBodyAfterGuidance(
     expected: String,
     fileName: String = claudeFilePath,
+    guidance: List<GuidancePart> = listOf(GuidancePart.Usage),
 ) {
-    requireBodyAfterGuidance(fileName) shouldBe expected
+    requireBodyAfterGuidance(fileName, guidance) shouldBe expected
 }
 
 fun E2eScenario.requireWorkspaceFile(path: String): String = readWorkspaceFile(path).shouldNotBeNull()
@@ -182,8 +183,10 @@ fun E2eScenario.shouldHaveRecordedCurrentContentOf(path: String) {
     requireRecordedDigest(path) shouldBe digestWorkspaceFile(path)
 }
 
-fun E2eScenario.requireBodyAfterGuidance(fileName: String = claudeFilePath): String =
-    bodyAfterGuidance(requireWorkspaceFile(fileName))
+fun E2eScenario.requireBodyAfterGuidance(
+    fileName: String = claudeFilePath,
+    guidance: List<GuidancePart> = listOf(GuidancePart.Usage),
+): String = bodyAfterGuidance(requireWorkspaceFile(fileName), guidance)
 
 fun E2eScenario.shouldHaveActiveLoadoutName(expected: String?) {
     readLocalLoadoutState().activeLoadoutName shouldBe expected

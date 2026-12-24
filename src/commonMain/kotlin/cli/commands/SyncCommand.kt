@@ -26,7 +26,7 @@ class SyncCommand(
 ) : CliktCommand(
     name = COMMAND_NAME,
 ),
-    ReportsOutputFiles {
+    SkipsPostCommandSyncCheck {
     override fun help(context: Context): String = "Re-compose and synchronize the current loadout"
 
     private val stdOutOnly by option(STANDARD_OUTPUT_OPTION)

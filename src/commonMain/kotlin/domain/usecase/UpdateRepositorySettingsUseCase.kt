@@ -31,6 +31,8 @@ sealed interface RepositorySettingsUpdateInput {
     data object UnsetOutputFiles : RepositorySettingsUpdateInput
 
     data class InjectGuidance(val isEnabled: Boolean) : RepositorySettingsUpdateInput
+
+    data class IndexedDocs(val isEnabled: Boolean) : RepositorySettingsUpdateInput
 }
 
 class UpdateRepositorySettingsUseCase(
@@ -96,6 +98,8 @@ class UpdateRepositorySettingsUseCase(
             RepositorySettingsUpdateInput.UnsetOutputFiles -> save(currentSettings.copy(outputFiles = null))
             is RepositorySettingsUpdateInput.InjectGuidance ->
                 save(currentSettings.copy(injectGuidance = input.isEnabled))
+            is RepositorySettingsUpdateInput.IndexedDocs ->
+                save(currentSettings.copy(indexedDocs = input.isEnabled))
         }
 
     private fun updateDefaultLoadout(
@@ -185,6 +189,7 @@ private fun RepositorySettingsUpdateInput.replacesValueOf(warning: RepositorySet
         is RepositorySettingsUpdateInput.TrustFragmentSourceHost,
         is RepositorySettingsUpdateInput.UntrustFragmentSourceHost,
         is RepositorySettingsUpdateInput.InjectGuidance,
+        is RepositorySettingsUpdateInput.IndexedDocs,
         -> false
     }
 

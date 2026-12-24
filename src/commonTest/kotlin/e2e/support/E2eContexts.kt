@@ -393,8 +393,12 @@ fun E2eScenario.givenGitExcludeFileContains(content: String) {
 }
 
 fun E2eScenario.givenGitExcludeFileIsNotUtf8() {
-    val result = runExternalCommand("sh", "-c", "printf 'caf\\351\\n' > $gitExcludeFilePath")
-    check(result.exitCode == 0) { "Expected setup to write $gitExcludeFilePath:\n${result.output}" }
+    givenFileIsNotUtf8(gitExcludeFilePath)
+}
+
+fun E2eScenario.givenFileIsNotUtf8(path: String) {
+    val result = runExternalCommand("sh", "-c", "printf 'caf\\351\\n' > $path")
+    check(result.exitCode == 0) { "Expected setup to write $path:\n${result.output}" }
 }
 
 fun E2eScenario.givenAnotherProcessLocks(relativePath: String) {

@@ -1,9 +1,10 @@
 package data.repository
 
-import data.filesystem.CanonicalPathResolver
+import data.platform.platformAbsolutePathOrNull
 import data.platform.platformCanonicalPath
 import data.platform.platformCreateFileLike
 import data.platform.platformFlush
+import data.platform.platformForwardSlashPath
 import data.platform.platformIsSameFile
 import data.platform.platformMakeExecutable
 import data.platform.platformMkdir
@@ -12,6 +13,7 @@ import data.platform.platformReplaceFile
 import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
+import domain.policy.resolveDotSegments
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
 import kotlinx.cinterop.CPointer
@@ -45,7 +47,7 @@ import platform.posix.unlink
 import kotlin.random.Random
 
 @OptIn(ExperimentalForeignApi::class)
-class NativeFileRepository : FileQueryRepository, FileMutationRepository, CanonicalPathResolver {
+class NativeFileRepository : FileQueryRepository, FileMutationRepository {
     override fun readFile(path: String): Result<String, LoadoutError> {
         return try {
             val file =
@@ -203,6 +205,20 @@ class NativeFileRepository : FileQueryRepository, FileMutationRepository, Canoni
         } catch (error: Exception) {
             Result.Error(LoadoutError.FileSystemError("Error resolving path: $path", error))
         }
+
+    override fun absolutePath(path: String): Result<String, LoadoutError> =
+        platformAbsolutePathOrNull(path)
+            ?.let { absolutePath -> Result.Success(absolutePath) }
+            ?: resolveFromWorkingDirectory(platformForwardSlashPath(path))
+
+    private fun resolveFromWorkingDirectory(relativePath: String): Result<String, LoadoutError> {
+        val (parentSegments, remainingSegments) =
+            resolveDotSegments(relativePath, isAbsolute = false).partition { segment -> segment == ".." }
+
+        return canonicalPath(parentSegments.joinToString("/").ifEmpty { "." }).map { startingDirectory ->
+            (listOf(startingDirectory.trimEnd('/')) + remainingSegments).joinToString("/")
+        }
+    }
 
     override fun createDirectory(path: String): Result<Unit, LoadoutError> =
         if (isDirectory(path)) {

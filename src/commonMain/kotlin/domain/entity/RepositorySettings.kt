@@ -11,6 +11,8 @@ data class RepositorySettings(
     /** Null defers to the built-in default. */
     val outputFiles: List<String>? = null,
     val injectGuidance: Boolean = true,
+    /** Tells agents how to read indexed documents. Reading works the same either way. */
+    val indexedDocs: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_FRAGMENTS_HOME = "fragments"
