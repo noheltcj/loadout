@@ -8,14 +8,15 @@ import e2e.support.action
 import e2e.support.andThen
 import e2e.support.claudeFilePath
 import e2e.support.firstFragmentPath
-import e2e.support.givenConfigPointsAtDeletedLoadout
 import e2e.support.givenConflictBlocked
+import e2e.support.givenCurrentLoadoutFragmentWasChanged
 import e2e.support.givenCurrentLoadoutFragmentWasDeleted
 import e2e.support.givenCurrentLoadoutIsSet
 import e2e.support.givenCurrentLoadoutWasSynced
 import e2e.support.givenDirectoryIsInaccessible
 import e2e.support.givenGitCommandFails
 import e2e.support.givenGitRepositoryExists
+import e2e.support.givenLoadoutDefinitionWasDeleted
 import e2e.support.givenLoadoutWasRemoved
 import e2e.support.givenLocalStateIsUnreadable
 import e2e.support.givenOutputFileWasEdited
@@ -85,14 +86,6 @@ class StatusE2eSpec : E2eBehaviorSuite({
             val currentLoadoutIsSet: ScenarioSeed = {
                 givenCurrentLoadoutIsSet(name = "alpha")
             }
-            val currentLoadoutHasDescription: ScenarioSeed =
-                currentLoadoutIsSet.andThen {
-                    seedLoadout(name = "alpha", description = "Primary loadout", fragments = listOf(firstFragmentPath))
-                }
-            val currentLoadoutFragmentsChanged: ScenarioSeed =
-                currentLoadoutIsSet.andThen {
-                    seedFragment(firstFragmentPath, "## Alpha Fragment\n\nUpdated guidance")
-                }
 
             action("loadout is run without a subcommand") {
                 val execution by memoizedAction(seed = currentLoadoutIsSet)
@@ -116,6 +109,15 @@ class StatusE2eSpec : E2eBehaviorSuite({
             }
 
             given("the current loadout has a description") {
+                val currentLoadoutHasDescription: ScenarioSeed =
+                    currentLoadoutIsSet.andThen {
+                        seedLoadout(
+                            name = "alpha",
+                            description = "Primary loadout",
+                            fragments = listOf(firstFragmentPath)
+                        )
+                    }
+
                 action("loadout is run without a subcommand") {
                     val execution by memoizedAction(seed = currentLoadoutHasDescription)
 
@@ -329,11 +331,39 @@ class StatusE2eSpec : E2eBehaviorSuite({
             }
 
             given("the current loadout fragments have changed since the last composition") {
+                val currentLoadoutFragmentsChanged: ScenarioSeed =
+                    currentLoadoutIsSet.andThen {
+                        givenCurrentLoadoutFragmentWasChanged()
+                    }
+
                 action("loadout is run without a subcommand") {
                     val execution by memoizedAction(seed = currentLoadoutFragmentsChanged)
 
                     then("it outputs the synchronization warning on stderr") {
                         execution.result.shouldHaveStaleWarning()
+                    }
+                }
+            }
+
+            given("the definition of the current loadout was deleted") {
+                val definitionWasDeleted: ScenarioSeed =
+                    currentLoadoutIsSet.andThen {
+                        givenLoadoutDefinitionWasDeleted("alpha")
+                    }
+
+                action("loadout is run without a subcommand") {
+                    val execution by memoizedAction(seed = definitionWasDeleted)
+
+                    then("it outputs that the current loadout no longer exists") {
+                        execution.result.shouldContainInOutput("Loadout 'alpha' not found")
+                    }
+
+                    then("it prints no stale output warning") {
+                        execution.result.shouldNotHaveStaleWarning()
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
                     }
                 }
             }
@@ -357,28 +387,6 @@ class StatusE2eSpec : E2eBehaviorSuite({
 
                 then("it exits with result 0") {
                     execution.result.shouldHaveExitCode(0)
-                }
-            }
-        }
-
-        given("the config points at a deleted loadout") {
-            action("loadout is run without a subcommand") {
-                val execution by memoizedAction(
-                    seed = {
-                        givenConfigPointsAtDeletedLoadout(name = "alpha")
-                    }
-                )
-
-                then("it outputs that the current loadout no longer exists") {
-                    execution.result.shouldContainInOutput("Loadout 'alpha' not found")
-                }
-
-                then("it prints no stale output warning") {
-                    execution.result.shouldNotHaveStaleWarning()
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
                 }
             }
         }

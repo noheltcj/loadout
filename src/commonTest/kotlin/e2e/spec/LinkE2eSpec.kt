@@ -9,6 +9,7 @@ import e2e.support.andThen
 import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
 import e2e.support.givenCurrentLoadoutIsSet
+import e2e.support.givenFragmentWasLinked
 import e2e.support.givenValidLoadout
 import e2e.support.secondFragmentContent
 import e2e.support.secondFragmentPath
@@ -87,52 +88,79 @@ class LinkE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("the fragment is not a markdown file") {
-            action("loadout fragment link is run with an invalid file extension") {
+        given("a target loadout is not current") {
+            val targetIsNotCurrent: ScenarioSeed = {
+                givenValidLoadout(name = "target")
+            }
+
+            action("loadout fragment link is run for a fragment that does not exist") {
                 val execution by memoizedAction(
                     "fragment",
                     "link",
-                    "fragments/script.sh",
+                    secondFragmentPath,
                     "--to",
                     "target",
-                    seed = {
-                        givenValidLoadout(name = "target")
-                        seedFragment("fragments/script.sh", "#!/bin/bash")
-                    }
+                    seed = targetIsNotCurrent
                 )
 
-                then("it outputs a validation error") {
-                    execution.result.shouldContainInOutput("Validation error")
+                then("it outputs a fragment-not-found error") {
+                    execution.result.shouldContainInOutput("Fragment not found")
+                }
+
+                then("it does not change the loadout definition") {
+                    execution.scenario.shouldHaveLoadoutFragments("target", listOf(firstFragmentPath))
                 }
 
                 then("it exits with result 1") {
                     execution.result.shouldHaveExitCode(1)
                 }
             }
-        }
 
-        given("the loadout named by --to is valid and not currently active") {
-            val validInactiveTarget: ScenarioSeed = {
-                givenValidLoadout(name = "target")
+            action("loadout fragment link is run for a fragment already in the target loadout") {
+                val execution by memoizedAction(
+                    "fragment",
+                    "link",
+                    firstFragmentPath,
+                    "--to",
+                    "target",
+                    seed = targetIsNotCurrent
+                )
+
+                then("it outputs a duplicate fragment error") {
+                    execution.result.shouldContainInOutput("already in loadout")
+                }
+
+                then("it does not change the loadout definition") {
+                    execution.scenario.shouldHaveLoadoutFragments("target", listOf(firstFragmentPath))
+                }
+
+                then("it exits with result 1") {
+                    execution.result.shouldHaveExitCode(1)
+                }
             }
 
-            given("the specified fragment path does not exist") {
-                action("loadout fragment link is run") {
+            given("the target loadout stores its fragment with a ./ prefix") {
+                val storedPathHasLegacyPrefix: ScenarioSeed =
+                    targetIsNotCurrent.andThen {
+                        seedLoadout(name = "target", fragments = listOf("./$firstFragmentPath"))
+                    }
+
+                action("loadout fragment link is run for that fragment without the prefix") {
                     val execution by memoizedAction(
                         "fragment",
                         "link",
-                        secondFragmentPath,
+                        firstFragmentPath,
                         "--to",
                         "target",
-                        seed = validInactiveTarget
+                        seed = storedPathHasLegacyPrefix
                     )
 
-                    then("it outputs a fragment-not-found error") {
-                        execution.result.shouldContainInOutput("Fragment not found")
+                    then("it outputs a duplicate fragment error") {
+                        execution.result.shouldContainInOutput("already in loadout")
                     }
 
-                    then("it does not change the loadout definition") {
-                        execution.scenario.shouldHaveLoadoutFragments("target", listOf(firstFragmentPath))
+                    then("it does not append a second copy of the same fragment") {
+                        execution.scenario.shouldHaveLoadoutFragments("target", listOf("./$firstFragmentPath"))
                     }
 
                     then("it exits with result 1") {
@@ -141,92 +169,37 @@ class LinkE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("the fragment is not already in the target loadout") {
-                val targetDoesNotContainRequestedFragment: ScenarioSeed =
-                    validInactiveTarget.andThen {
+            given("a script exists in the fragments directory") {
+                val scriptExists: ScenarioSeed =
+                    targetIsNotCurrent.andThen {
+                        seedFragment("fragments/script.sh", "#!/bin/bash")
+                    }
+
+                action("loadout fragment link is run for the script") {
+                    val execution by memoizedAction(
+                        "fragment",
+                        "link",
+                        "fragments/script.sh",
+                        "--to",
+                        "target",
+                        seed = scriptExists
+                    )
+
+                    then("it outputs a validation error") {
+                        execution.result.shouldContainInOutput("Validation error")
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
+                }
+            }
+
+            given("a fragment exists that the target loadout does not link") {
+                val anotherFragmentIsNotLinked: ScenarioSeed =
+                    targetIsNotCurrent.andThen {
                         seedFragment(thirdFragmentPath, thirdFragmentContent)
                     }
-
-                action("loadout fragment link is run without --after") {
-                    val execution by memoizedAction(
-                        "fragment",
-                        "link",
-                        thirdFragmentPath,
-                        "--to",
-                        "target",
-                        seed = targetDoesNotContainRequestedFragment.andThen {
-                            givenCurrentLoadoutIsSet(
-                                name = "current",
-                                fragments = listOf(secondFragmentPath to secondFragmentContent)
-                            )
-                        }
-                    )
-
-                    then("it appends the fragment to the end of the loadout") {
-                        execution.scenario.shouldHaveLoadoutFragments(
-                            "target",
-                            listOf(firstFragmentPath, thirdFragmentPath)
-                        )
-                    }
-
-                    then("it outputs the updated fragment list") {
-                        execution.result.shouldContainInStdout(thirdFragmentPath)
-                    }
-
-                    then("it marks the newly added fragment in the output") {
-                        execution.result.stdout.shouldContain("$thirdFragmentPath ← NEW")
-                    }
-
-                    then("it does not mark existing fragments as new") {
-                        execution.result.stdout.shouldNotContain("$firstFragmentPath ← NEW")
-                    }
-
-                    then("it does not change the current loadout") {
-                        execution.scenario.shouldHaveActiveLoadoutName("current")
-                    }
-                }
-
-                action("loadout fragment link is run with --after referencing an existing fragment") {
-                    val execution by memoizedAction(
-                        "fragment",
-                        "link",
-                        thirdFragmentPath,
-                        "--to",
-                        "target",
-                        "--after",
-                        firstFragmentPath,
-                        seed = targetDoesNotContainRequestedFragment.andThen {
-                            seedFragment(secondFragmentPath, secondFragmentContent)
-                            seedLoadout(
-                                name = "target",
-                                fragments = listOf(firstFragmentPath, secondFragmentPath)
-                            )
-                        }
-                    )
-
-                    then("it inserts the new fragment immediately after that fragment") {
-                        execution.scenario.shouldHaveLoadoutFragments(
-                            "target",
-                            listOf(firstFragmentPath, thirdFragmentPath, secondFragmentPath)
-                        )
-                    }
-
-                    then("it outputs the updated fragment list") {
-                        execution.result.shouldContainInStdout(thirdFragmentPath)
-                    }
-
-                    then("it marks the inserted fragment in the output") {
-                        execution.result.stdout.shouldContain("$thirdFragmentPath ← NEW")
-                    }
-
-                    then("it does not mark the first pre-existing fragment as new") {
-                        execution.result.stdout.shouldNotContain("$firstFragmentPath ← NEW")
-                    }
-
-                    then("it does not mark the second pre-existing fragment as new") {
-                        execution.result.stdout.shouldNotContain("$secondFragmentPath ← NEW")
-                    }
-                }
 
                 action(
                     "loadout fragment link is run with --after referencing a fragment that is not in the target loadout"
@@ -239,7 +212,7 @@ class LinkE2eSpec : E2eBehaviorSuite({
                         "target",
                         "--after",
                         "fragments/missing.md",
-                        seed = targetDoesNotContainRequestedFragment
+                        seed = anotherFragmentIsNotLinked
                     )
 
                     then("it appends the new fragment to the end of the loadout instead of failing") {
@@ -261,7 +234,7 @@ class LinkE2eSpec : E2eBehaviorSuite({
                         "./$thirdFragmentPath", // Normalized internally -> thirdFragmentPath
                         "--to",
                         "target",
-                        seed = targetDoesNotContainRequestedFragment
+                        seed = anotherFragmentIsNotLinked
                     )
 
                     then("it appends the new fragment to the loadout using the normalized path") {
@@ -275,73 +248,114 @@ class LinkE2eSpec : E2eBehaviorSuite({
                         execution.result.stdout.shouldContain("$thirdFragmentPath ← NEW")
                     }
                 }
-            }
 
-            given("the fragment is already in the target loadout") {
-                val targetAlreadyContainsRequestedFragment: ScenarioSeed = validInactiveTarget
+                given("another loadout is current") {
+                    val anotherLoadoutIsCurrent: ScenarioSeed =
+                        anotherFragmentIsNotLinked.andThen {
+                            givenCurrentLoadoutIsSet(
+                                name = "current",
+                                fragments = listOf(secondFragmentPath to secondFragmentContent)
+                            )
+                        }
 
-                action("loadout fragment link is run") {
-                    val execution by memoizedAction(
-                        "fragment",
-                        "link",
-                        firstFragmentPath,
-                        "--to",
-                        "target",
-                        seed = targetAlreadyContainsRequestedFragment
-                    )
+                    action("loadout fragment link is run without --after") {
+                        val execution by memoizedAction(
+                            "fragment",
+                            "link",
+                            thirdFragmentPath,
+                            "--to",
+                            "target",
+                            seed = anotherLoadoutIsCurrent
+                        )
 
-                    then("it outputs a duplicate fragment error") {
-                        execution.result.shouldContainInOutput("already in loadout")
-                    }
+                        then("it appends the fragment to the end of the loadout") {
+                            execution.scenario.shouldHaveLoadoutFragments(
+                                "target",
+                                listOf(firstFragmentPath, thirdFragmentPath)
+                            )
+                        }
 
-                    then("it does not change the loadout definition") {
-                        execution.scenario.shouldHaveLoadoutFragments("target", listOf(firstFragmentPath))
-                    }
+                        then("it outputs the updated fragment list") {
+                            execution.result.shouldContainInStdout(thirdFragmentPath)
+                        }
 
-                    then("it exits with result 1") {
-                        execution.result.shouldHaveExitCode(1)
+                        then("it marks the newly added fragment in the output") {
+                            execution.result.stdout.shouldContain("$thirdFragmentPath ← NEW")
+                        }
+
+                        then("it does not mark existing fragments as new") {
+                            execution.result.stdout.shouldNotContain("$firstFragmentPath ← NEW")
+                        }
+
+                        then("it does not change the current loadout") {
+                            execution.scenario.shouldHaveActiveLoadoutName("current")
+                        }
                     }
                 }
 
-                action("loadout fragment link is run against a legacy stored path with a ./ prefix") {
-                    val execution by memoizedAction(
-                        "fragment",
-                        "link",
-                        firstFragmentPath,
-                        "--to",
-                        "target",
-                        seed = targetAlreadyContainsRequestedFragment.andThen {
-                            seedLoadout(name = "target", fragments = listOf("./$firstFragmentPath"))
+                given("the target loadout links a second fragment") {
+                    val targetLinksTwoFragments: ScenarioSeed =
+                        anotherFragmentIsNotLinked.andThen {
+                            seedFragment(secondFragmentPath, secondFragmentContent)
+                            seedLoadout(
+                                name = "target",
+                                fragments = listOf(firstFragmentPath, secondFragmentPath)
+                            )
                         }
-                    )
 
-                    then("it outputs a duplicate fragment error") {
-                        execution.result.shouldContainInOutput("already in loadout")
-                    }
+                    action("loadout fragment link is run with --after referencing the first fragment") {
+                        val execution by memoizedAction(
+                            "fragment",
+                            "link",
+                            thirdFragmentPath,
+                            "--to",
+                            "target",
+                            "--after",
+                            firstFragmentPath,
+                            seed = targetLinksTwoFragments
+                        )
 
-                    then("it does not append a second copy of the same fragment") {
-                        execution.scenario.shouldHaveLoadoutFragments("target", listOf("./$firstFragmentPath"))
-                    }
+                        then("it inserts the new fragment immediately after that fragment") {
+                            execution.scenario.shouldHaveLoadoutFragments(
+                                "target",
+                                listOf(firstFragmentPath, thirdFragmentPath, secondFragmentPath)
+                            )
+                        }
 
-                    then("it exits with result 1") {
-                        execution.result.shouldHaveExitCode(1)
+                        then("it outputs the updated fragment list") {
+                            execution.result.shouldContainInStdout(thirdFragmentPath)
+                        }
+
+                        then("it marks the inserted fragment in the output") {
+                            execution.result.stdout.shouldContain("$thirdFragmentPath ← NEW")
+                        }
+
+                        then("it does not mark the first pre-existing fragment as new") {
+                            execution.result.stdout.shouldNotContain("$firstFragmentPath ← NEW")
+                        }
+
+                        then("it does not mark the second pre-existing fragment as new") {
+                            execution.result.stdout.shouldNotContain("$secondFragmentPath ← NEW")
+                        }
                     }
                 }
             }
         }
 
-        given("the loadout named by --to is the current loadout") {
-            action("loadout fragment link is run") {
+        given("a fragment exists that the current loadout does not link") {
+            val currentLoadoutDoesNotLinkFragment: ScenarioSeed = {
+                givenCurrentLoadoutIsSet(name = "alpha")
+                seedFragment(secondFragmentPath, secondFragmentContent)
+            }
+
+            action("loadout fragment link is run with --to naming the current loadout") {
                 val execution by memoizedAction(
                     "fragment",
                     "link",
                     secondFragmentPath,
                     "--to",
                     "alpha",
-                    seed = {
-                        givenCurrentLoadoutIsSet(name = "alpha")
-                        seedFragment(secondFragmentPath, secondFragmentContent)
-                    }
+                    seed = currentLoadoutDoesNotLinkFragment
                 )
 
                 then("it updates the current loadout definition") {
@@ -358,9 +372,20 @@ class LinkE2eSpec : E2eBehaviorSuite({
                 then("it does not rewrite generated files automatically") {
                     execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
+            }
 
-                then("it causes the next read-only command to warn that the current loadout is not synchronized") {
-                    execution.scenario.runCommand("list").shouldHaveStaleWarning()
+            given("the fragment was then linked to the current loadout") {
+                val fragmentWasLinked: ScenarioSeed =
+                    currentLoadoutDoesNotLinkFragment.andThen {
+                        givenFragmentWasLinked(secondFragmentPath, loadoutName = "alpha")
+                    }
+
+                action("loadout list is run") {
+                    val execution by memoizedAction("list", seed = fragmentWasLinked)
+
+                    then("it warns that the current loadout is not synchronized") {
+                        execution.result.shouldHaveStaleWarning()
+                    }
                 }
             }
         }

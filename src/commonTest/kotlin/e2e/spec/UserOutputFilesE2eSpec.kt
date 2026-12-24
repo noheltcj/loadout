@@ -43,6 +43,23 @@ private const val UNREADABLE_USER_SETTINGS = "Could not read the user settings i
 
 class UserOutputFilesE2eSpec : E2eBehaviorSuite({
     context("user output files spec") {
+        action("loadout config is run with --user --output-files CLAUDE.md outside a repository") {
+            val execution by memoizedAction("config", "--user", "--output-files", claudeFilePath)
+
+            then("it saves the list to the user settings file") {
+                execution.scenario.readUserSettings()?.outputFiles.shouldNotBeNull()
+                    .shouldContainExactly(claudeFilePath)
+            }
+
+            then("it exits with result 0") {
+                execution.result.shouldHaveExitCode(0)
+            }
+
+            then("it creates nothing in the workspace") {
+                execution.scenario.listWorkspaceEntries().shouldBeEmpty()
+            }
+        }
+
         given("an initialized repository") {
             val initializedRepository: ScenarioSeed = {
                 givenInitializedGitRepository()
@@ -435,7 +452,7 @@ class UserOutputFilesE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("an uninitialized git repository and no user output files") {
+        given("an uninitialized git repository") {
             val uninitializedRepository: ScenarioSeed = {
                 givenUninitializedGitRepository()
             }
@@ -472,25 +489,6 @@ class UserOutputFilesE2eSpec : E2eBehaviorSuite({
                     then("it does not suggest choosing output files") {
                         execution.result.stdout shouldNotContain FIRST_RUN_HINT
                     }
-                }
-            }
-        }
-
-        given("a workspace that is not a repository") {
-            action("loadout config is run with --user --output-files CLAUDE.md") {
-                val execution by memoizedAction("config", "--user", "--output-files", claudeFilePath)
-
-                then("it saves the list to the user settings file") {
-                    execution.scenario.readUserSettings()?.outputFiles.shouldNotBeNull()
-                        .shouldContainExactly(claudeFilePath)
-                }
-
-                then("it exits with result 0") {
-                    execution.result.shouldHaveExitCode(0)
-                }
-
-                then("it creates nothing in the workspace") {
-                    execution.scenario.listWorkspaceEntries().shouldBeEmpty()
                 }
             }
         }

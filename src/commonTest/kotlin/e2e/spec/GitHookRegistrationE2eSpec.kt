@@ -73,9 +73,12 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
                     execution.scenario.shouldListLocalGitHook("post-merge", POST_MERGE_REGISTRATION_NAME)
                 }
 
-                then("it installs an executable launcher for each hook") {
-                    listOf(postCheckoutHookPath, postMergeHookPath)
-                        .forEach(execution.scenario::shouldHaveExecutableWorkspaceFile)
+                then("it installs an executable post-checkout launcher") {
+                    execution.scenario.shouldHaveExecutableWorkspaceFile(postCheckoutHookPath)
+                }
+
+                then("it installs an executable post-merge launcher") {
+                    execution.scenario.shouldHaveExecutableWorkspaceFile(postMergeHookPath)
                 }
 
                 then("it reports both hooks and that they belong to this clone") {
@@ -150,9 +153,12 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
                         execution.scenario.requireWorkspaceFile(GIT_CONFIG_FILE_PATH) shouldBe execution.captured
                     }
 
-                    then("it installs an executable launcher for each hook") {
-                        listOf(postCheckoutHookPath, postMergeHookPath)
-                            .forEach(execution.scenario::shouldHaveExecutableWorkspaceFile)
+                    then("it installs an executable post-checkout launcher") {
+                        execution.scenario.shouldHaveExecutableWorkspaceFile(postCheckoutHookPath)
+                    }
+
+                    then("it installs an executable post-merge launcher") {
+                        execution.scenario.shouldHaveExecutableWorkspaceFile(postMergeHookPath)
                     }
 
                     then("it exits with result 0") {
@@ -543,8 +549,8 @@ class GitHookRegistrationE2eSpec : E2eBehaviorSuite({
                         execution.result.shouldContainInStdout("  • CLAUDE.md\n")
                     }
 
-                    then("it reports each hook that it could not register") {
-                        listOf("post-checkout", "post-merge").forEach { event ->
+                    listOf("post-checkout", "post-merge").forEach { event ->
+                        then("it reports that it could not register the $event hook") {
                             execution.result.shouldContainInStderr("Could not register the $event hook: ")
                         }
                     }

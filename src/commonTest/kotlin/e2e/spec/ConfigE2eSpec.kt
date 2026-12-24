@@ -12,6 +12,7 @@ import e2e.support.firstFragmentPath
 import e2e.support.givenCurrentLoadoutIsSet
 import e2e.support.givenGitRepositoryExists
 import e2e.support.givenLoadoutFileHoldsName
+import e2e.support.givenRepoInitializedInSharedMode
 import e2e.support.givenRepositorySettingsAreUnreadable
 import e2e.support.repositorySettingsPath
 import e2e.support.requireRepositorySettings
@@ -36,10 +37,47 @@ private data class InvalidSettingCase(
 
 class ConfigE2eSpec : E2eBehaviorSuite({
     context("loadout config spec") {
+        action("loadout config is run with --fragments-home") {
+            val execution by memoizedAction("config", "--fragments-home", "guidance/library")
+
+            then("it persists the custom fragments home") {
+                execution.scenario.requireRepositorySettings().fragmentsHome shouldBe "guidance/library"
+            }
+        }
+
+        action("loadout config is run with --trust-fragment-host in mixed case") {
+            val execution by memoizedAction(
+                "config",
+                "--trust-fragment-host",
+                "RAW.GITHUBUSERCONTENT.COM",
+            )
+
+            then("it persists the normalized host") {
+                execution.scenario.requireRepositorySettings().trustedFragmentSourceHosts
+                    .shouldContainExactly("raw.githubusercontent.com")
+            }
+        }
+
+        action("loadout config is run with a fragments home that escapes the repository") {
+            val execution by memoizedAction("config", "--fragments-home", "../outside")
+
+            then("it outputs the validation error") {
+                execution.result.shouldContainInOutput("safe repository-relative directory")
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+
+            then("it writes no repository settings file") {
+                execution.scenario.readRepositorySettings().shouldBeNull()
+            }
+        }
+
         given("a shared git repository has been initialized") {
             val initializedSharedGitRepository: ScenarioSeed = {
                 givenGitRepositoryExists()
-                runCommand("init")
+                givenRepoInitializedInSharedMode()
             }
 
             action("loadout config is run without flags") {
@@ -198,45 +236,6 @@ class ConfigE2eSpec : E2eBehaviorSuite({
 
                 then("it leaves the repo default loadout unchanged") {
                     execution.scenario.shouldHaveRepositoryDefaultLoadoutName("default")
-                }
-            }
-        }
-
-        given("the workspace has no repository settings file") {
-            action("loadout config is run with --fragments-home") {
-                val execution by memoizedAction("config", "--fragments-home", "guidance/library")
-
-                then("it persists the custom fragments home") {
-                    execution.scenario.requireRepositorySettings().fragmentsHome shouldBe "guidance/library"
-                }
-            }
-
-            action("loadout config is run with --trust-fragment-host in mixed case") {
-                val execution by memoizedAction(
-                    "config",
-                    "--trust-fragment-host",
-                    "RAW.GITHUBUSERCONTENT.COM",
-                )
-
-                then("it persists the normalized host") {
-                    execution.scenario.requireRepositorySettings().trustedFragmentSourceHosts
-                        .shouldContainExactly("raw.githubusercontent.com")
-                }
-            }
-
-            action("loadout config is run with a fragments home that escapes the repository") {
-                val execution by memoizedAction("config", "--fragments-home", "../outside")
-
-                then("it outputs the validation error") {
-                    execution.result.shouldContainInOutput("safe repository-relative directory")
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-
-                then("it writes no repository settings file") {
-                    execution.scenario.readRepositorySettings().shouldBeNull()
                 }
             }
         }

@@ -93,6 +93,22 @@ private const val NOTES_FRAGMENT = "## Notes\n\nLocal notes"
 
 class IgnoreRulesE2eSpec : E2eBehaviorSuite({
     context("ignore rules spec") {
+        action("loadout init is run outside a git repository") {
+            val execution by memoizedAction("init")
+
+            then("it writes the generated outputs") {
+                execution.scenario.shouldHaveGeneratedFiles()
+            }
+
+            then("it does not create a .gitignore") {
+                execution.scenario.readWorkspaceFile(gitignorePath).shouldBeNull()
+            }
+
+            then("it reports that git ignore rules were skipped") {
+                execution.result.shouldContainInStdout("Skipped Git ignore rules: not a Git repository")
+            }
+        }
+
         given("an uninitialized git repository") {
             val uninitializedGitRepository: ScenarioSeed = {
                 givenUninitializedGitRepository()
@@ -216,45 +232,43 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                             )
                         }
                     }
-                }
 
-                given("loadout init ran with --mode local and then CLAUDE.md was edited") {
-                    val claudeFileWasEdited: ScenarioSeed =
-                        excludeFileIsNotUtf8.andThen {
-                            givenGitIgnoreRulesCouldNotBeUpdatedBy("init", "--mode", "local")
-                            givenOutputFileWasEdited(claudeFilePath)
-                        }
+                    given("CLAUDE.md was then edited") {
+                        val claudeFileWasEdited: ScenarioSeed =
+                            localModeWasNotRecorded.andThen {
+                                givenOutputFileWasEdited(claudeFilePath)
+                            }
 
-                    action("loadout use is run with default and --adopt CLAUDE.md") {
-                        val execution by memoizedAction(
-                            "use",
-                            "default",
-                            "--adopt",
-                            claudeFilePath,
-                            seed = claudeFileWasEdited,
-                        )
-
-                        then("it says how to record local mode before it reports the backup") {
-                            execution.result.stderr.shouldContainInOrder(
-                                "run 'loadout init --mode local' if this repository uses local mode",
-                                "Backed up CLAUDE.md",
+                        action("loadout use is run with default and --adopt CLAUDE.md") {
+                            val execution by memoizedAction(
+                                "use",
+                                "default",
+                                "--adopt",
+                                claudeFilePath,
+                                seed = claudeFileWasEdited,
                             )
+
+                            then("it says how to record local mode before it reports the backup") {
+                                execution.result.stderr.shouldContainInOrder(
+                                    "run 'loadout init --mode local' if this repository uses local mode",
+                                    "Backed up CLAUDE.md",
+                                )
+                            }
                         }
                     }
-                }
 
-                given("loadout init ran with --mode local and then the file was converted") {
-                    val excludeFileWasConverted: ScenarioSeed =
-                        excludeFileIsNotUtf8.andThen {
-                            givenGitIgnoreRulesCouldNotBeUpdatedBy("init", "--mode", "local")
-                            givenGitExcludeFileContains("*.local\n")
-                        }
+                    given("the exclude file was then converted") {
+                        val excludeFileWasConverted: ScenarioSeed =
+                            localModeWasNotRecorded.andThen {
+                                givenGitExcludeFileContains("*.local\n")
+                            }
 
-                    action("loadout init is run with --mode local again") {
-                        val execution by memoizedAction("init", "--mode", "local", seed = excludeFileWasConverted)
+                        action("loadout init is run with --mode local again") {
+                            val execution by memoizedAction("init", "--mode", "local", seed = excludeFileWasConverted)
 
-                        then("it leaves no Loadout file untracked in git status") {
-                            execution.scenario.shouldHaveNoUntrackedFilesInGitStatus()
+                            then("it leaves no Loadout file untracked in git status") {
+                                execution.scenario.shouldHaveNoUntrackedFilesInGitStatus()
+                            }
                         }
                     }
                 }
@@ -336,7 +350,7 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("a custom fragments home is configured") {
+            given("a custom fragments home is configured, and it and fragments each hold a fragment") {
                 val customFragmentsHome: ScenarioSeed =
                     uninitializedGitRepository.andThen {
                         givenFragmentsHomeIsConfigured("guidance/library")
@@ -603,21 +617,20 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                         }
                     }
                 }
-            }
 
-            given("its .git/info directory was read-only while loadout init ran") {
-                val firstUpdateFailed: ScenarioSeed =
-                    uninitializedGitRepository.andThen {
-                        givenDirectoryIsReadOnly(gitInfoDirectoryPath)
-                        givenGitIgnoreRulesCouldNotBeUpdatedBy("init")
-                        givenDirectoryIsWritableAgain(gitInfoDirectoryPath)
-                    }
+                given("loadout init ran and then the directory became writable") {
+                    val firstUpdateFailed: ScenarioSeed =
+                        infoDirectoryIsReadOnly.andThen {
+                            givenGitIgnoreRulesCouldNotBeUpdatedBy("init")
+                            givenDirectoryIsWritableAgain(gitInfoDirectoryPath)
+                        }
 
-                action("loadout sync is run") {
-                    val execution by memoizedAction("sync", seed = firstUpdateFailed)
+                    action("loadout sync is run") {
+                        val execution by memoizedAction("sync", seed = firstUpdateFailed)
 
-                    then("it leaves no generated output untracked in git status") {
-                        execution.scenario.shouldBeHiddenFromGitStatus(*defaultOutputFilePaths.toTypedArray())
+                        then("it leaves no generated output untracked in git status") {
+                            execution.scenario.shouldBeHiddenFromGitStatus(*defaultOutputFilePaths.toTypedArray())
+                        }
                     }
                 }
             }
@@ -1264,7 +1277,7 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                     }
                 }
 
-                given("a linked worktree was initialized in local mode") {
+                given("a linked worktree with fragments/notes.md was initialized in local mode") {
                     val linkedWorktreeIsInLocalMode: ScenarioSeed =
                         linkedFragmentExists.andThen {
                             givenLinkedWorktreeWasAdded()
@@ -1352,7 +1365,7 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("the fragments home was then changed") {
+            given("the fragments home was then changed to guidance, which holds notes.md") {
                 val fragmentsHomeWasChanged: ScenarioSeed =
                     gitRepositoryInitializedInLocalMode.andThen {
                         givenFragmentsHomeIsConfigured("guidance")
@@ -1468,7 +1481,7 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                     }
                 }
 
-                given("a linked worktree was initialized in local mode with the default fragments home") {
+                given("a linked worktree with fragments/notes.md was initialized in local mode with the default home") {
                     val worktreesHaveDifferentFragmentsHomes: ScenarioSeed =
                         fragmentsHomeWasChanged.andThen {
                             givenCurrentLoadoutWasSynced()
@@ -1530,7 +1543,7 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                         }
                     }
 
-                    given("the exclude file's malformed Loadout sections were removed") {
+                    given("loadout sync reported malformed Loadout sections, which were then removed") {
                         val malformedSectionsWereRemoved: ScenarioSeed =
                             worktreesHaveDifferentFragmentsHomes.andThen {
                                 givenGitExcludeFileContains("# <<< loadout (worktree: main)\n")
@@ -1582,24 +1595,6 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                             execution.scenario.shouldBeHiddenFromGitStatus(*defaultOutputFilePaths.toTypedArray())
                         }
                     }
-                }
-            }
-        }
-
-        given("a workspace that is not a git repository") {
-            action("loadout init is run") {
-                val execution by memoizedAction("init")
-
-                then("it writes the generated outputs") {
-                    execution.scenario.shouldHaveGeneratedFiles()
-                }
-
-                then("it does not create a .gitignore") {
-                    execution.scenario.readWorkspaceFile(gitignorePath).shouldBeNull()
-                }
-
-                then("it reports that git ignore rules were skipped") {
-                    execution.result.shouldContainInStdout("Skipped Git ignore rules: not a Git repository")
                 }
             }
         }

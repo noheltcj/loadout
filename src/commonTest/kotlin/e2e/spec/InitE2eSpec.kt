@@ -17,11 +17,11 @@ import e2e.support.firstFragmentContent
 import e2e.support.freshClonePath
 import e2e.support.givenCommittedBareRepositoryClaimsTheFilesystem
 import e2e.support.givenConflictBlocked
-import e2e.support.givenExistingLoadoutsAlreadyExistBeforeInit
 import e2e.support.givenFileExistsOutsideWorkspace
 import e2e.support.givenGitRepositoryExists
 import e2e.support.givenHandWrittenAgentFileExists
 import e2e.support.givenInitCouldNotBackUp
+import e2e.support.givenLoadoutDefinitionWasDeleted
 import e2e.support.givenLoadoutWasSelected
 import e2e.support.givenLocalStateIsUnreadable
 import e2e.support.givenOutputFilesWereCommitted
@@ -77,86 +77,87 @@ private data class HookFileContentsCapture(
 
 class InitE2eSpec : E2eBehaviorSuite({
     context("loadout init spec") {
-        given("the workspace has no loadouts and no repository settings") {
-            action("loadout init is run in shared mode") {
-                val execution by memoizedAction("init")
+        action("loadout init is run in shared mode") {
+            val execution by memoizedAction("init")
 
-                then("it prints no warnings or errors") {
-                    execution.result.shouldHaveNoUnexpectedStderr()
-                }
-
-                then("it does not generate an initial fragment") {
-                    execution.scenario
-                        .readWorkspaceFile("${RepositorySettings.DEFAULT_FRAGMENTS_HOME}/loadout-architect.md")
-                        .shouldBeNull()
-                }
-
-                then("it creates the default loadout") {
-                    execution.scenario.readLoadout("default").shouldNotBeNull()
-                }
-
-                then("the default loadout starts without fragments") {
-                    execution.scenario.readLoadout("default")?.fragments shouldBe emptyList()
-                }
-
-                then("it activates the default loadout") {
-                    execution.scenario.shouldHaveActiveLoadoutName("default")
-                }
-
-                then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
-                    execution.scenario.shouldHaveGeneratedFiles()
-                }
-
-                then("it prints the shared-mode completion note") {
-                    execution.result.stdout.shouldContain(
-                        "Note: In shared mode, commit your loadout definitions to share them with your team."
-                    )
-                }
+            then("it prints no warnings or errors") {
+                execution.result.shouldHaveNoUnexpectedStderr()
             }
 
-            action("loadout init is run in local mode") {
-                val execution by memoizedAction("init", "--mode", "local")
+            then("it does not generate an initial fragment") {
+                execution.scenario
+                    .readWorkspaceFile("${RepositorySettings.DEFAULT_FRAGMENTS_HOME}/loadout-architect.md")
+                    .shouldBeNull()
+            }
 
-                then("it creates the default loadout") {
-                    execution.scenario.readLoadout("default").shouldNotBeNull()
-                }
+            then("it creates the default loadout") {
+                execution.scenario.readLoadout("default").shouldNotBeNull()
+            }
 
-                then("it activates the default loadout") {
-                    execution.scenario.shouldHaveActiveLoadoutName("default")
-                }
+            then("the default loadout starts without fragments") {
+                execution.scenario.readLoadout("default")?.fragments shouldBe emptyList()
+            }
 
-                then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
-                    execution.scenario.shouldHaveGeneratedFiles()
-                }
+            then("it activates the default loadout") {
+                execution.scenario.shouldHaveActiveLoadoutName("default")
+            }
 
-                then("it says to repeat init if the directory becomes a git repository") {
-                    execution.result.shouldContainInStdout(
-                        "  If you run 'git init' here, run 'loadout init --mode local' again " +
-                            "to hide the Loadout files.\n"
-                    )
-                }
+            then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
+                execution.scenario.shouldHaveGeneratedFiles()
+            }
 
-                then("it prints the local-mode completion note") {
-                    execution.result.stdout.shouldContain(
-                        "Note: In local mode, keep your loadout definitions out of version control."
-                    )
-                }
+            then("it prints the shared-mode completion note") {
+                execution.result.stdout.shouldContain(
+                    "Note: In shared mode, commit your loadout definitions to share them with your team."
+                )
             }
         }
 
-        given("existing loadouts already exist before init") {
-            val existingLoadoutsAlreadyExistBeforeInit: ScenarioSeed = {
-                givenExistingLoadoutsAlreadyExistBeforeInit()
+        action("loadout init is run in local mode") {
+            val execution by memoizedAction("init", "--mode", "local")
+
+            then("it creates the default loadout") {
+                execution.scenario.readLoadout("default").shouldNotBeNull()
+            }
+
+            then("it activates the default loadout") {
+                execution.scenario.shouldHaveActiveLoadoutName("default")
+            }
+
+            then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
+                execution.scenario.shouldHaveGeneratedFiles()
+            }
+
+            then("it says to repeat init if the directory becomes a git repository") {
+                execution.result.shouldContainInStdout(
+                    "  If you run 'git init' here, run 'loadout init --mode local' again " +
+                        "to hide the Loadout files.\n"
+                )
+            }
+
+            then("it prints the local-mode completion note") {
+                execution.result.stdout.shouldContain(
+                    "Note: In local mode, keep your loadout definitions out of version control."
+                )
+            }
+        }
+
+        given("one loadout exists") {
+            val oneLoadoutExists: ScenarioSeed = {
+                givenValidLoadout(name = "existing", description = "Existing loadout")
             }
 
             action("loadout init is run in shared mode") {
                 val execution by memoizedAction(
                     "init",
-                    seed = existingLoadoutsAlreadyExistBeforeInit
+                    seed = oneLoadoutExists
                 )
 
-                then("it does not create a second default loadout") {
+                then("it does not create a default loadout") {
                     execution.scenario.readLoadout("default").shouldBeNull()
+                }
+
+                then("it leaves the existing loadout as the only one") {
                     execution.scenario.listLoadoutNames().shouldContainExactly(listOf("existing"))
                 }
 
@@ -182,7 +183,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                     "init",
                     "--mode",
                     "local",
-                    seed = existingLoadoutsAlreadyExistBeforeInit,
+                    seed = oneLoadoutExists,
                 )
 
                 then("it activates the existing loadout") {
@@ -196,7 +197,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
             given("the repository settings are unreadable") {
                 val repositorySettingsAreUnreadable: ScenarioSeed =
-                    existingLoadoutsAlreadyExistBeforeInit.andThen {
+                    oneLoadoutExists.andThen {
                         givenRepositorySettingsAreUnreadable()
                     }
 
@@ -325,7 +326,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
             given("a hand-written CLAUDE.md exists") {
                 val handWrittenClaudeFile: ScenarioSeed =
-                    existingLoadoutsAlreadyExistBeforeInit.andThen {
+                    oneLoadoutExists.andThen {
                         givenHandWrittenAgentFileExists()
                     }
 
@@ -444,7 +445,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                 given("the active loadout was deleted by hand") {
                     val activeLoadoutWasDeleted: ScenarioSeed =
                         otherLoadoutIsActive.andThen {
-                            deleteWorkspaceFile("${Constants.LOADOUTS_DIR}/alpha.json")
+                            givenLoadoutDefinitionWasDeleted("alpha")
                         }
 
                     action("loadout init is run in shared mode") {
@@ -453,6 +454,26 @@ class InitE2eSpec : E2eBehaviorSuite({
                         then("it activates the repository default loadout") {
                             execution.scenario.shouldHaveActiveLoadoutName("beta")
                         }
+                    }
+                }
+            }
+
+            given("the repository default was then deleted by hand and a third loadout exists") {
+                val repositoryDefaultIsStale: ScenarioSeed =
+                    repositoryDefaultAlreadySelected.andThen {
+                        givenLoadoutDefinitionWasDeleted("beta")
+                        seedLoadout(name = "gamma", description = "Gamma loadout")
+                    }
+
+                action("loadout init is run in shared mode") {
+                    val execution by memoizedAction("init", seed = repositoryDefaultIsStale)
+
+                    then("it clears the dangling repository default loadout") {
+                        execution.scenario.shouldHaveRepositoryDefaultLoadoutName(null)
+                    }
+
+                    then("it prints guidance for choosing a default loadout") {
+                        execution.result.shouldContainInStdout("loadout config --default-loadout <name>")
                     }
                 }
             }
@@ -590,27 +611,6 @@ class InitE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("two loadouts exist and the configured default names a deleted loadout") {
-            val repositoryDefaultIsStale: ScenarioSeed = {
-                givenTwoValidLoadoutsExist()
-                givenRepositoryDefaultLoadoutIsSet("beta")
-                deleteWorkspaceFile("${Constants.LOADOUTS_DIR}/beta.json")
-                seedLoadout(name = "gamma", description = "Gamma loadout")
-            }
-
-            action("loadout init is run in shared mode") {
-                val execution by memoizedAction("init", seed = repositoryDefaultIsStale)
-
-                then("it clears the dangling repository default loadout") {
-                    execution.scenario.shouldHaveRepositoryDefaultLoadoutName(null)
-                }
-
-                then("it prints guidance for choosing a default loadout") {
-                    execution.result.shouldContainInStdout("loadout config --default-loadout <name>")
-                }
-            }
-        }
-
         given("no loadout exists and the repository settings are unreadable") {
             val repositorySettingsAreUnreadable: ScenarioSeed = {
                 givenRepositorySettingsAreUnreadable()
@@ -720,13 +720,19 @@ class InitE2eSpec : E2eBehaviorSuite({
             action("loadout init is run in shared mode") {
                 val execution by memoizedAction("init", seed = isolatedGitRepository)
 
-                then("it installs tracked post-checkout and post-merge hook scripts") {
+                then("it installs a tracked post-checkout hook script") {
                     execution.scenario.readWorkspaceFile(postCheckoutHookPath).shouldNotBeNull()
+                }
+
+                then("it installs a tracked post-merge hook script") {
                     execution.scenario.readWorkspaceFile(postMergeHookPath).shouldNotBeNull()
                 }
 
-                then("it marks the installed hook scripts executable") {
+                then("it marks the post-checkout hook script executable") {
                     execution.scenario.shouldHaveExecutableWorkspaceFile(postCheckoutHookPath)
+                }
+
+                then("it marks the post-merge hook script executable") {
                     execution.scenario.shouldHaveExecutableWorkspaceFile(postMergeHookPath)
                 }
 
@@ -768,7 +774,7 @@ class InitE2eSpec : E2eBehaviorSuite({
             given("shared init has already installed the tracked hooks") {
                 val sharedInitHasAlreadyInstalledTrackedHooks: ScenarioSeed =
                     isolatedGitRepository.andThen {
-                        runCommand("init")
+                        givenRepoInitializedInSharedMode()
                     }
 
                 action("loadout init is run in shared mode again") {
@@ -1052,16 +1058,16 @@ class InitE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("one existing loadout already exists before init") {
-                val oneExistingLoadoutAlreadyExistsBeforeInit: ScenarioSeed =
+            given("one loadout exists") {
+                val oneLoadoutExists: ScenarioSeed =
                     isolatedGitRepository.andThen {
-                        givenExistingLoadoutsAlreadyExistBeforeInit()
+                        givenValidLoadout(name = "existing", description = "Existing loadout")
                     }
 
                 action("loadout init is run in shared mode") {
                     val execution by memoizedAction(
                         "init",
-                        seed = oneExistingLoadoutAlreadyExistsBeforeInit
+                        seed = oneLoadoutExists
                     )
 
                     then("it uses the existing loadout as the repo default") {
@@ -1071,7 +1077,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
                 given("a file occupies the .githooks path") {
                     val hooksPathIsAFile: ScenarioSeed =
-                        oneExistingLoadoutAlreadyExistsBeforeInit.andThen {
+                        oneLoadoutExists.andThen {
                             writeWorkspaceFile(Constants.HOOKS_DIR, "not a directory\n")
                         }
 
@@ -1095,15 +1101,15 @@ class InitE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("multiple existing loadouts already exist before init") {
-                val multipleExistingLoadoutsAlreadyExistBeforeInit: ScenarioSeed =
+            given("two loadouts exist") {
+                val twoLoadoutsExist: ScenarioSeed =
                     isolatedGitRepository.andThen {
                         givenTwoValidLoadoutsExist()
                     }
 
                 given("a hand-written CLAUDE.md exists") {
                     val handWrittenClaudeFile: ScenarioSeed =
-                        multipleExistingLoadoutsAlreadyExistBeforeInit.andThen {
+                        twoLoadoutsExist.andThen {
                             givenHandWrittenAgentFileExists()
                         }
 
@@ -1136,7 +1142,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                 action("loadout init is run in shared mode") {
                     val execution by memoizedAction(
                         "init",
-                        seed = multipleExistingLoadoutsAlreadyExistBeforeInit
+                        seed = twoLoadoutsExist
                     )
 
                     then("it leaves the repo default unset") {
@@ -1150,7 +1156,7 @@ class InitE2eSpec : E2eBehaviorSuite({
 
                 given("a file occupies the .githooks path") {
                     val hooksPathIsAFile: ScenarioSeed =
-                        multipleExistingLoadoutsAlreadyExistBeforeInit.andThen {
+                        twoLoadoutsExist.andThen {
                             writeWorkspaceFile(Constants.HOOKS_DIR, "not a directory\n")
                         }
 

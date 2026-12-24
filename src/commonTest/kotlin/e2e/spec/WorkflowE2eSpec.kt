@@ -8,11 +8,14 @@ import e2e.support.action
 import e2e.support.andThen
 import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
-import e2e.support.givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition
+import e2e.support.givenCurrentLoadoutFragmentWasChanged
 import e2e.support.givenCurrentLoadoutIsSet
+import e2e.support.givenCurrentLoadoutWasSynced
+import e2e.support.givenFragmentWasLinked
+import e2e.support.givenLoadoutWasCreated
 import e2e.support.givenRepoInitializedInSharedMode
 import e2e.support.givenSourceLoadoutExists
-import e2e.support.givenTwoValidLoadoutsExist
+import e2e.support.givenTwoLoadoutsExistAndAlphaIsCurrent
 import e2e.support.secondFragmentContent
 import e2e.support.secondFragmentPath
 import e2e.support.shouldHaveActiveLoadoutName
@@ -29,28 +32,31 @@ import io.kotest.matchers.collections.shouldContain
 
 class WorkflowE2eSpec : E2eBehaviorSuite({
     context("workflow spec") {
-        given("the workspace has already been initialized in shared mode") {
-            val initializedSharedRepo: ScenarioSeed = {
+        action("loadout init is run") {
+            val execution by memoizedAction("init")
+
+            then("it makes the default loadout active") {
+                execution.scenario.shouldHaveActiveLoadoutName("default")
+            }
+
+            then("it makes the default loadout the repository default") {
+                execution.scenario.shouldHaveRepositoryDefaultLoadoutName("default")
+            }
+        }
+
+        given("the workspace has been initialized in shared mode and a project fragment exists") {
+            val projectFragmentExists: ScenarioSeed = {
                 givenRepoInitializedInSharedMode()
-            }
-            val initializedSharedRepoWithProjectFragment: ScenarioSeed =
-                initializedSharedRepo.andThen {
-                    seedFragment(secondFragmentPath, secondFragmentContent)
-                }
-
-            then("it starts with the default loadout created and active") {
-                val scenario by memoizedScenario(seed = initializedSharedRepo)
-                scenario.shouldHaveActiveLoadoutName("default")
-                scenario.shouldHaveRepositoryDefaultLoadoutName("default")
+                seedFragment(secondFragmentPath, secondFragmentContent)
             }
 
-            action("loadout create is run for the first project-specific loadout with one or more fragments") {
+            action("loadout create is run for a project loadout with that fragment") {
                 val execution by memoizedAction(
                     "create",
                     "project",
                     "--fragment",
                     secondFragmentPath,
-                    seed = initializedSharedRepoWithProjectFragment
+                    seed = projectFragmentExists
                 )
 
                 then("it creates the requested loadout definition") {
@@ -58,42 +64,43 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("that new loadout has been created") {
-                val projectLoadoutExists: ScenarioSeed =
-                    initializedSharedRepoWithProjectFragment.andThen {
-                        runCommand("create", "project", "--fragment", secondFragmentPath)
+            given("the project loadout was then created") {
+                val projectLoadoutWasCreated: ScenarioSeed =
+                    projectFragmentExists.andThen {
+                        givenLoadoutWasCreated("project", "--fragment", secondFragmentPath)
                     }
 
-                action("loadout use is run for that new loadout") {
-                    val execution by memoizedAction("use", "project", seed = projectLoadoutExists)
+                action("loadout use is run for the project loadout") {
+                    val execution by memoizedAction("use", "project", seed = projectLoadoutWasCreated)
 
                     then("it switches the workspace to the new loadout cleanly") {
                         execution.scenario.shouldHaveActiveLoadoutName("project")
                     }
 
-                    then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md for that new loadout") {
+                    then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
                         execution.scenario.shouldHaveGeneratedFiles()
+                    }
+
+                    then("it composes the project fragment") {
                         execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                     }
                 }
             }
         }
 
-        given("two valid loadouts exist and one loadout is currently active") {
-            val activeAlphaWithOtherLoadout: ScenarioSeed = {
-                givenTwoValidLoadoutsExist()
-                givenCurrentLoadoutIsSet(
-                    name = "alpha",
-                    description = "Alpha loadout",
-                    fragments = listOf(firstFragmentPath to firstFragmentContent)
-                )
+        given("two loadouts exist and alpha is current") {
+            val alphaIsCurrent: ScenarioSeed = {
+                givenTwoLoadoutsExistAndAlphaIsCurrent()
             }
 
             action("loadout use is run for the other loadout") {
-                val execution by memoizedAction("use", "beta", seed = activeAlphaWithOtherLoadout)
+                val execution by memoizedAction("use", "beta", seed = alphaIsCurrent)
 
-                then("it rewrites CLAUDE.md, AGENTS.md, and GEMINI.md for the new loadout") {
+                then("it leaves CLAUDE.md, AGENTS.md, and GEMINI.md in place") {
                     execution.scenario.shouldHaveGeneratedFiles()
+                }
+
+                then("it composes the fragment of the other loadout") {
                     execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                 }
 
@@ -103,72 +110,112 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("a new fragment has been added to the current loadout") {
-            val addedFragmentToCurrentLoadout: ScenarioSeed = {
+        given("a fragment exists that the current loadout does not link") {
+            val currentLoadoutDoesNotLinkFragment: ScenarioSeed = {
                 givenCurrentLoadoutIsSet(name = "alpha")
                 seedFragment(secondFragmentPath, secondFragmentContent)
-                runCommand("fragment", "link", secondFragmentPath, "--to", "alpha")
             }
 
-            then("it updates the loadout definition") {
-                val scenario by memoizedScenario(seed = addedFragmentToCurrentLoadout)
-                scenario.shouldHaveLoadoutFragments("alpha", listOf(firstFragmentPath, secondFragmentPath))
+            action("loadout fragment link is run for that fragment") {
+                val execution by memoizedAction(
+                    "fragment",
+                    "link",
+                    secondFragmentPath,
+                    "--to",
+                    "alpha",
+                    seed = currentLoadoutDoesNotLinkFragment
+                )
+
+                then("it updates the loadout definition") {
+                    execution.scenario.shouldHaveLoadoutFragments(
+                        "alpha",
+                        listOf(firstFragmentPath, secondFragmentPath)
+                    )
+                }
             }
 
-            action("loadout sync is run after that new fragment has been added") {
-                val execution by memoizedAction("sync", seed = addedFragmentToCurrentLoadout)
+            given("the fragment was then linked") {
+                val fragmentWasLinked: ScenarioSeed =
+                    currentLoadoutDoesNotLinkFragment.andThen {
+                        givenFragmentWasLinked(secondFragmentPath, loadoutName = "alpha")
+                    }
 
-                then("it rewrites CLAUDE.md, AGENTS.md, and GEMINI.md with the added fragment content") {
-                    execution.scenario.shouldHaveGeneratedFiles()
-                    execution.scenario.shouldHaveBodyAfterGuidance("$firstFragmentContent\n\n$secondFragmentContent")
+                action("loadout sync is run") {
+                    val execution by memoizedAction("sync", seed = fragmentWasLinked)
+
+                    then("it leaves CLAUDE.md, AGENTS.md, and GEMINI.md in place") {
+                        execution.scenario.shouldHaveGeneratedFiles()
+                    }
+
+                    then("it composes the added fragment after the existing one") {
+                        execution.scenario.shouldHaveBodyAfterGuidance(
+                            "$firstFragmentContent\n\n$secondFragmentContent"
+                        )
+                    }
                 }
 
-                then("the next command exits with result 0") {
-                    execution.scenario.runCommand("list").shouldHaveExitCode(0)
-                }
+                given("the current loadout was then synced") {
+                    val linkedFragmentWasSynced: ScenarioSeed =
+                        fragmentWasLinked.andThen {
+                            givenCurrentLoadoutWasSynced()
+                        }
 
-                then("it clears the synchronization warning on the next command") {
-                    execution.scenario.runCommand("list").shouldNotHaveStaleWarning()
+                    action("loadout list is run") {
+                        val execution by memoizedAction("list", seed = linkedFragmentWasSynced)
+
+                        then("it exits with result 0") {
+                            execution.result.shouldHaveExitCode(0)
+                        }
+
+                        then("it prints no stale output warning") {
+                            execution.result.shouldNotHaveStaleWarning()
+                        }
+                    }
                 }
             }
         }
 
-        given("the current loadout fragments have changed since the last composition") {
-            val staleCurrentLoadout: ScenarioSeed = {
-                givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition(name = "alpha")
+        given("the current loadout fragment has changed since the last composition") {
+            val currentLoadoutFragmentWasChanged: ScenarioSeed = {
+                givenCurrentLoadoutIsSet(name = "alpha")
+                givenCurrentLoadoutFragmentWasChanged()
             }
 
-            action("a read-only command such as loadout list is run") {
-                val execution by memoizedAction("list", seed = staleCurrentLoadout)
+            action("loadout list is run") {
+                val execution by memoizedAction("list", seed = currentLoadoutFragmentWasChanged)
 
                 then("it warns that the current loadout is not synchronized") {
                     execution.result.shouldHaveStaleWarning()
                 }
             }
 
-            action("loadout sync is run") {
-                val execution by memoizedAction("sync", seed = staleCurrentLoadout)
+            given("the current loadout was then synced") {
+                val changedFragmentWasSynced: ScenarioSeed =
+                    currentLoadoutFragmentWasChanged.andThen {
+                        givenCurrentLoadoutWasSynced()
+                    }
 
-                then("the next command exits with result 0") {
-                    execution.scenario.runCommand("list").shouldHaveExitCode(0)
-                }
+                action("loadout list is run") {
+                    val execution by memoizedAction("list", seed = changedFragmentWasSynced)
 
-                then("it clears the warning on the next command") {
-                    execution.scenario.runCommand("list").shouldNotHaveStaleWarning()
+                    then("it exits with result 0") {
+                        execution.result.shouldHaveExitCode(0)
+                    }
+
+                    then("it prints no stale output warning") {
+                        execution.result.shouldNotHaveStaleWarning()
+                    }
                 }
             }
         }
 
-        given("the source loadout exists") {
-            val sourceLoadoutExists: ScenarioSeed = {
+        given("a source loadout and a second fragment exist") {
+            val sourceLoadoutAndSecondFragmentExist: ScenarioSeed = {
                 givenSourceLoadoutExists()
+                seedFragment(secondFragmentPath, secondFragmentContent)
             }
-            val sourceLoadoutExistsWithSecondFragment: ScenarioSeed =
-                sourceLoadoutExists.andThen {
-                    seedFragment(secondFragmentPath, secondFragmentContent)
-                }
 
-            action("loadout create is run with --clone and extra fragments") {
+            action("loadout create is run with --clone and the second fragment") {
                 val execution by memoizedAction(
                     "create",
                     "clone",
@@ -176,7 +223,7 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
                     "source",
                     "--fragment",
                     secondFragmentPath,
-                    seed = sourceLoadoutExistsWithSecondFragment
+                    seed = sourceLoadoutAndSecondFragmentExist
                 )
 
                 then("it preserves the source fragments") {
@@ -187,7 +234,7 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
                         .shouldContain(firstFragmentPath)
                 }
 
-                then("it appends the extra fragments") {
+                then("it appends the second fragment") {
                     execution.scenario.shouldHaveLoadoutFragments(
                         "clone",
                         listOf(firstFragmentPath, secondFragmentPath)
@@ -195,12 +242,11 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("the cloned loadout has been created with those extra fragments") {
+            given("a third fragment exists and the source loadout was cloned with both extra fragments") {
                 val customizedCloneExists: ScenarioSeed =
-                    sourceLoadoutExistsWithSecondFragment.andThen {
+                    sourceLoadoutAndSecondFragmentExist.andThen {
                         seedFragment(thirdFragmentPath, thirdFragmentContent)
-                        runCommand(
-                            "create",
+                        givenLoadoutWasCreated(
                             "clone",
                             "--clone",
                             "source",
@@ -214,8 +260,11 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
                 action("loadout use is run for the cloned loadout") {
                     val execution by memoizedAction("use", "clone", seed = customizedCloneExists)
 
-                    then("it generates CLAUDE.md, AGENTS.md, and GEMINI.md from the customized clone") {
+                    then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
                         execution.scenario.shouldHaveGeneratedFiles()
+                    }
+
+                    then("it composes the source fragment and then the extra fragments") {
                         execution.scenario.shouldHaveBodyAfterGuidance(
                             "$firstFragmentContent\n\n$secondFragmentContent\n\n$thirdFragmentContent"
                         )
