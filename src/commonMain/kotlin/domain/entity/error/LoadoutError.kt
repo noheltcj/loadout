@@ -134,9 +134,9 @@ sealed interface LoadoutError {
      */
     data class AdoptionsRejected(
         val rejections: NonEmptyList<AdoptionRejection>,
-        val repositorySettingsWarnings: List<RepositorySettingsRepairWarning> = emptyList(),
-        val userSettingsWarnings: List<UserSettingsRepairWarning> = emptyList(),
-        val layerToRepair: SettingsLayer? = null,
+        val repositorySettingsWarnings: List<RepositorySettingsRepairWarning>,
+        val userSettingsWarnings: List<UserSettingsRepairWarning>,
+        val layerToRepair: SettingsLayer?,
     ) : LoadoutError {
         override val message: String = rejections.toList().joinToString("\n", transform = AdoptionRejection::describe)
     }

@@ -1,7 +1,11 @@
 package cli.commands
 
 import cli.Constants
+import cli.commands.extension.SuggestedArgument
+import cli.commands.extension.SuggestedCommand
+import cli.commands.extension.SuggestedValue
 import cli.commands.extension.adoptOption
+import cli.commands.extension.adopting
 import cli.commands.extension.echoBlockedActivation
 import cli.commands.extension.echoCompletedActivation
 import cli.commands.extension.echoGitHookSetup
@@ -10,9 +14,9 @@ import cli.commands.extension.echoRetryCommand
 import cli.commands.extension.echoSettingsWarnings
 import cli.commands.extension.echoStoppedActivation
 import cli.commands.extension.echoUnreadableLocalStateWarning
-import cli.commands.extension.followUpArguments
+import cli.commands.extension.followUpCommand
 import cli.commands.extension.isComplete
-import cli.commands.extension.loadoutCommandLine
+import cli.commands.extension.linkFragmentCommand
 import cli.echoError
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -64,7 +68,7 @@ class InitCommand(
             onSuccess = { result ->
                 when (result) {
                     is InitializeLoadoutProjectResult.Blocked -> {
-                        echoBlockedActivation(result.activation, retryArguments)
+                        echoBlockedActivation(result.activation, retryCommand)
                         throw ProgramResult(1)
                     }
 
@@ -75,13 +79,13 @@ class InitCommand(
                                 result.error.message,
                             err = true,
                         )
-                        echoRetryCommand(loadoutCommandLine(retryArguments, adoptedPaths.toList()))
+                        echoRetryCommand(retryCommand.adopting(adoptedPaths).commandLine)
                         throw ProgramResult(1)
                     }
 
                     is InitializeLoadoutProjectResult.Stopped -> {
                         echoSelection(result.selection, result.activation.context)
-                        echoStoppedActivation(result.activation, retryArguments, modeSelection)
+                        echoStoppedActivation(result.activation, retryCommand, modeSelection)
                         throw ProgramResult(1)
                     }
 
@@ -97,11 +101,11 @@ class InitCommand(
         )
     }
 
-    private val retryArguments: List<String>
+    private val retryCommand: SuggestedCommand
         get() =
             when (mode) {
-                InitMode.SHARED -> listOf(COMMAND_NAME)
-                InitMode.LOCAL -> listOf(COMMAND_NAME, MODE_OPTION, "local")
+                InitMode.SHARED -> SuggestedCommand(COMMAND_NAME)
+                InitMode.LOCAL -> SuggestedCommand(COMMAND_NAME, SuggestedArgument.Option(MODE_OPTION, "local"))
             }
 
     private val modeSelection: RepositoryModeSelection
@@ -110,12 +114,11 @@ class InitCommand(
     private fun echoInitialized(result: InitializeLoadoutProjectResult.Initialized) {
         val activation = result.activation
 
-        echoSettingsWarnings(activation.context)
+        echoSettingsWarnings(activation)
         echoSelection(result.selection, activation.context)
         echoCompletedActivation(
             activation = activation,
-            composedContentLength = result.composedOutput.content.length,
-            followUpArguments = followUpArguments(activation.ignoreRules, retryArguments, modeSelection),
+            followUpCommand = followUpCommand(activation.ignoreRules, retryCommand, modeSelection),
         )
         echoIgnoreRulesConfiguration(activation.ignoreRules)
         echoGitHookSetup(result.hooks)
@@ -125,21 +128,43 @@ class InitCommand(
             activation.ignoreRules is ConfigureGitIgnoreRulesResult.Failed ||
                 result.selection.repositoryDefault == RepositoryDefaultLoadoutOutcome.SettingsLeftUnchanged ||
                 activation.context.mayLeaveFragmentsVisible
+        if (mustRunAgain) return
+
         val gitShowsLocalFiles =
             mode == InitMode.LOCAL && activation.ignoreRules is ConfigureGitIgnoreRulesResult.NestedWorkspace
 
-        if (!mustRunAgain) {
-            echo("")
-            echo("Loadout initialized successfully!")
-            if (!gitShowsLocalFiles) echo("Note: ${mode.completionNote}")
-        }
+        echo("")
+        echo("Loadout initialized successfully!")
+        if (!gitShowsLocalFiles) echo("Note: ${mode.completionNote}")
         if (activation.context.outputFiles.source == OutputFilesSource.BuiltInDefault) {
             echo("To generate only CLAUDE.md, run loadout config --user --output-files CLAUDE.md")
         }
+        if (activation.plan.rendered.fragmentCount == 0) {
+            echoFirstFragmentSteps(
+                loadoutName = activation.plan.rendered.loadoutName,
+                fragmentsHome = activation.context.repositorySettings.fragmentsHome,
+            )
+        }
+    }
+
+    private fun echoFirstFragmentSteps(
+        loadoutName: String,
+        fragmentsHome: FragmentsHomeReading,
+    ) {
+        val examplePath =
+            (fragmentsHome as? FragmentsHomeReading.Known)?.let { home -> "${home.path}/$EXAMPLE_FRAGMENT_NAME" }
+        val example = examplePath?.let { path -> ", such as $path" }.orEmpty()
+        val pathArgument =
+            examplePath?.let(SuggestedValue::Literal) ?: SuggestedValue.Placeholder("path")
+
+        echo("")
+        echo("To add your first fragment, write a Markdown file$example. Then run:")
+        echo("  ${linkFragmentCommand(pathArgument, loadoutName).commandLine}")
+        echo("  loadout sync")
     }
 
     private fun echoInitializedWithoutSelection(result: InitializeLoadoutProjectResult.NoSelection) {
-        echoSettingsWarnings(result.context)
+        echoSettingsWarnings(result.context, result.guidanceInjection)
         echoUnreadableLocalStateWarning(result.localState)
         echoRepositoryDefaultOutcome(result.repositoryDefault)
         echoVisibleFragmentsWarning(result.context)
@@ -149,7 +174,7 @@ class InitCommand(
             echo(
                 "No loadout is active, so no output files were generated. Once the Git ignore rules can be updated, run:"
             )
-            echo("  ${loadoutCommandLine(retryArguments)}")
+            echo("  ${retryCommand.commandLine}")
         } else {
             echo("No loadout is active, so no output files were generated. To choose a loadout, run:")
         }
@@ -160,9 +185,11 @@ class InitCommand(
 
     /** `init` comes first because it records the mode and sets up the hooks. */
     private fun echoAdoptionAfterSelection() {
+        val useCommand = SuggestedCommand("use", SuggestedArgument.Operand(SuggestedValue.Placeholder("name")))
+
         echo("To choose a loadout first, run:", err = true)
-        echo("  ${loadoutCommandLine(retryArguments)}", err = true)
-        echo("  ${loadoutCommandLine(listOf("use", "<name>"), adoptedPaths.toList())}", err = true)
+        echo("  ${retryCommand.commandLine}", err = true)
+        echo("  ${useCommand.adopting(adoptedPaths).commandLine}", err = true)
     }
 
     private fun echoIgnoreRulesConfiguration(ignoreRules: ConfigureGitIgnoreRulesResult) {
@@ -198,7 +225,7 @@ class InitCommand(
             is ConfigureGitIgnoreRulesResult.Failed ->
                 echoGitIgnoreRulesWarning(
                     result = ignoreRules,
-                    retryCommand = loadoutCommandLine(retryArguments),
+                    retryCommand = retryCommand.commandLine,
                     modeSelection = modeSelection,
                 )
         }
@@ -271,6 +298,7 @@ class InitCommand(
         private const val COMMAND_NAME = "init"
         private const val MODE_OPTION = "--mode"
         private const val DEFAULT_LOADOUT_NAME = "default"
+        private const val EXAMPLE_FRAGMENT_NAME = "conventions.md"
         private const val DEFAULT_LOADOUT_DESCRIPTION = "Default loadout"
     }
 }

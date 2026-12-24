@@ -1,6 +1,5 @@
 package domain.usecase
 
-import domain.entity.ComposedOutput
 import domain.entity.GitTracking
 import domain.entity.LinkedFragmentSource
 import domain.entity.LocalLoadoutStateReading
@@ -20,20 +19,21 @@ import domain.policy.RequestedPathEvidence
 import domain.policy.chooseDroppedOutput
 import domain.policy.chooseRequestedOutput
 import domain.policy.rejectAdoption
-import domain.repository.FileDigestRepository
 import domain.repository.FileQueryRepository
 import domain.repository.GitIndexRepository
 
 data class PlanOutputChangesInput(
-    val composedOutput: ComposedOutput,
-    val requestedPaths: List<OutputFilePath>,
+    val rendered: RenderedOutput,
+    val context: ActivationContext,
     val localState: LocalLoadoutStateReading,
     val adoptedPaths: Set<String>,
-)
+) {
+    val requestedPaths: List<OutputFilePath>
+        get() = context.outputFiles.outputFiles
+}
 
 class PlanOutputChangesUseCase(
     private val fileQueryRepository: FileQueryRepository,
-    private val fileDigestRepository: FileDigestRepository,
     private val gitIndexRepository: GitIndexRepository,
     private val findLinkedFragmentSources: FindLinkedFragmentSourcesUseCase,
     private val inspectOutputPath: InspectOutputPathUseCase,
@@ -50,7 +50,7 @@ class PlanOutputChangesUseCase(
                     val droppedEvidence = gatherDroppedEvidence(input, fragmentSources, tracking)
                     Result.Success(choosePlan(input, requestedEvidence, droppedEvidence))
                 } else {
-                    Result.Error(LoadoutError.AdoptionsRejected(rejections))
+                    Result.Error(input.context.rejectAdoptions(rejections))
                 }
             }
         }
@@ -107,8 +107,8 @@ class PlanOutputChangesUseCase(
         requestedEvidence: List<RequestedPathEvidence>,
         droppedEvidence: List<DroppedPathEvidence>,
     ): OutputPlan {
-        val rendered = render(input.composedOutput)
-        val requestedOutputs = requestedEvidence.map { evidence -> chooseRequestedOutput(evidence, rendered.digest) }
+        val requestedOutputs =
+            requestedEvidence.map { evidence -> chooseRequestedOutput(evidence, input.rendered.digest) }
         val conflicts = requestedOutputs.filterIsInstance<OutputConflict>().toNonEmptyListOrNull()
         val actions =
             OutputActions(
@@ -117,16 +117,10 @@ class PlanOutputChangesUseCase(
             )
 
         return if (conflicts == null) {
-            OutputPlan.Ready(rendered, input.localState, actions)
+            OutputPlan.Ready(input.rendered, input.localState, actions)
         } else {
-            OutputPlan.Blocked(rendered, input.localState, conflicts, withheldActions = actions)
+            OutputPlan.Blocked(input.rendered, input.localState, conflicts, withheldActions = actions)
         }
-    }
-
-    private fun render(composedOutput: ComposedOutput): RenderedOutput {
-        val content = composedOutput.toFileContent()
-
-        return RenderedOutput(composedOutput.loadoutName, content, fileDigestRepository.digestContent(content))
     }
 }
 

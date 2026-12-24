@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 data class UserSettings(
     /** Null leaves the choice to each repository. */
     val outputFiles: List<String>? = null,
+    val injectGuidance: Boolean = true,
 )
 
 data class UserSettingsLocation(
@@ -37,3 +38,13 @@ sealed interface UserSettingsFile {
         val error: LoadoutError.UnreadableUserSettings,
     ) : Located
 }
+
+val UserSettingsFile.settingsOrDefaults: UserSettings
+    get() =
+        when (this) {
+            is UserSettingsFile.Present -> settings
+            is UserSettingsFile.Absent,
+            is UserSettingsFile.Unlocatable,
+            is UserSettingsFile.Unreadable,
+            -> UserSettings()
+        }

@@ -17,7 +17,9 @@ import e2e.support.geminiFilePath
 import e2e.support.givenBackupFoldersAlreadyExistForTheCurrentTime
 import e2e.support.givenDirectoryExistsOutsideWorkspace
 import e2e.support.givenFileExistsOutsideWorkspace
+import e2e.support.givenFragmentsHomeIsConfigured
 import e2e.support.givenHandWrittenAgentFileExists
+import e2e.support.givenInitAdoptedOutputFiles
 import e2e.support.givenInitializedGitRepository
 import e2e.support.givenLoadoutWasSelected
 import e2e.support.givenLocalStateIsMissing
@@ -32,14 +34,14 @@ import e2e.support.handWrittenAgentGuidance
 import e2e.support.readManagedPaths
 import e2e.support.requireBackupContent
 import e2e.support.requireBackupPath
-import e2e.support.requireGeneratedBody
+import e2e.support.requireBodyAfterGuidance
 import e2e.support.requireWorkspaceFile
 import e2e.support.secondFragmentContent
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveNoBackups
 import e2e.support.shouldHideDirectoryFromGitStatus
 import e2e.support.unreadableLocalState
@@ -59,13 +61,9 @@ private const val OUTSIDE_TARGET_CONTENT = "## Notes kept outside the repository
 private const val MISSING_TARGET_PATH = "outside/missing.md"
 private const val NOTES_FILE_PATH = "NOTES.md"
 private const val FILE_BENEATH_NOTES_BACKUP_PATH = "NOTES.md.backup/AGENTS.md"
-private const val SUGGESTED_COMMAND_INDENT = "  "
 
-private fun E2eScenario.runSuggestedCommands(output: String): CommandResult =
-    output
-        .lineSequence()
-        .filter { line -> line.startsWith(SUGGESTED_COMMAND_INDENT) }
-        .map(String::trim)
+private fun E2eScenario.runSuggestedCommands(): CommandResult =
+    commandsSuggestedAfterAdoption
         .map { command ->
             if (command.startsWith("loadout ")) {
                 runCommand(*command.removePrefix("loadout ").split(' ').toTypedArray())
@@ -130,13 +128,48 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            action("loadout init is run with --adopt CLAUDE.md and its suggested commands are then run verbatim") {
-                val execution by memoizedExecution(seed = handWrittenClaudeFile) {
-                    runSuggestedCommands(runCommand("init", "--adopt", claudeFilePath).stderr)
+            given("loadout init then adopted CLAUDE.md") {
+                val claudeFileWasAdopted: ScenarioSeed =
+                    handWrittenClaudeFile.andThen {
+                        givenInitAdoptedOutputFiles(claudeFilePath)
+                    }
+
+                action("the commands that init suggested are run verbatim") {
+                    val execution by memoizedExecution(seed = claudeFileWasAdopted) {
+                        runSuggestedCommands()
+                    }
+
+                    then("it composes the hand-written guidance into CLAUDE.md") {
+                        execution.scenario.requireBodyAfterGuidance() shouldContain "Prefer small pull requests."
+                    }
+                }
+            }
+
+            given("the fragments home starts with a dash") {
+                val dashedFragmentsHome = handWrittenClaudeFile.andThen { givenFragmentsHomeIsConfigured("-guides") }
+
+                action("loadout init is run with --adopt CLAUDE.md") {
+                    val execution by memoizedAction("init", "--adopt", claudeFilePath, seed = dashedFragmentsHome)
+
+                    then("it suggests a first fragment link that ends the options before the path") {
+                        execution.result.shouldContainInStdout(
+                            "  loadout fragment link --to default -- -guides/conventions.md\n"
+                        )
+                    }
                 }
 
-                then("it composes the hand-written guidance into CLAUDE.md") {
-                    execution.scenario.requireGeneratedBody() shouldContain "Prefer small pull requests."
+                given("loadout init then adopted CLAUDE.md") {
+                    val claudeFileWasAdopted = dashedFragmentsHome.andThen {
+                        givenInitAdoptedOutputFiles(claudeFilePath)
+                    }
+
+                    action("the commands that init suggested are run verbatim") {
+                        val execution by memoizedExecution(seed = claudeFileWasAdopted) { runSuggestedCommands() }
+
+                        then("it composes the hand-written guidance into CLAUDE.md") {
+                            execution.scenario.requireBodyAfterGuidance() shouldContain "Prefer small pull requests."
+                        }
+                    }
                 }
             }
 
@@ -169,22 +202,25 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     }
                 }
 
-                action(
-                    "loadout init is run with --adopt CLAUDE.md and --adopt AGENTS.md " +
-                        "and its suggested commands are then run verbatim"
-                ) {
-                    val execution by memoizedExecution(seed = handWrittenAgentFiles) {
-                        runSuggestedCommands(
-                            runCommand("init", "--adopt", claudeFilePath, "--adopt", agentsFilePath).stderr
-                        )
-                    }
+                given("loadout init then adopted both files") {
+                    val bothFilesWereAdopted: ScenarioSeed =
+                        handWrittenAgentFiles.andThen {
+                            givenInitAdoptedOutputFiles(claudeFilePath, agentsFilePath)
+                        }
 
-                    then("it composes the hand-written CLAUDE.md guidance into CLAUDE.md") {
-                        execution.scenario.requireGeneratedBody() shouldContain "Prefer small pull requests."
-                    }
+                    action("the commands that init suggested are run verbatim") {
+                        val execution by memoizedExecution(seed = bothFilesWereAdopted) {
+                            runSuggestedCommands()
+                        }
 
-                    then("it composes the hand-written AGENTS.md guidance into CLAUDE.md") {
-                        execution.scenario.requireGeneratedBody() shouldContain "Run the tests before committing."
+                        then("it composes the hand-written CLAUDE.md guidance into CLAUDE.md") {
+                            execution.scenario.requireBodyAfterGuidance() shouldContain "Prefer small pull requests."
+                        }
+
+                        then("it composes the hand-written AGENTS.md guidance into CLAUDE.md") {
+                            execution.scenario.requireBodyAfterGuidance() shouldContain
+                                "Run the tests before committing."
+                        }
                     }
                 }
             }
@@ -290,7 +326,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it leaves the other output files unchanged") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent, agentsFilePath)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent, agentsFilePath)
                     }
 
                     then("it keeps alpha as current") {
@@ -320,7 +356,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it writes beta's composed body to CLAUDE.md") {
-                        execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                     }
 
                     then("it marks beta as current") {
@@ -356,7 +392,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it restores alpha's composed body in CLAUDE.md") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
                 }
 
@@ -448,7 +484,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                         }
 
                         then("it leaves the other output files unchanged") {
-                            execution.scenario.shouldHaveGeneratedBody(firstFragmentContent, agentsFilePath)
+                            execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent, agentsFilePath)
                         }
                     }
                 }
@@ -627,7 +663,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     val execution by memoizedAction("use", "beta", seed = localStateIsUnreadable)
 
                     then("it leaves the previous CLAUDE.md in place") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
 
                     then("it suggests adopting every output file") {
@@ -688,7 +724,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it writes beta's composed body to CLAUDE.md") {
-                        execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                     }
 
                     then("it marks beta as current") {
@@ -721,7 +757,7 @@ class OutputBackupE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it leaves the other output files unchanged") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent, agentsFilePath)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent, agentsFilePath)
                     }
 
                     then("it keeps alpha as current") {

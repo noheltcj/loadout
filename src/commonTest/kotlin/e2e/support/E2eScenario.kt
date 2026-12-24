@@ -20,6 +20,7 @@ import domain.entity.PathEntry
 import domain.entity.RepositorySettings
 import domain.entity.UserSettings
 import domain.entity.packaging.Result
+import domain.policy.GENERATED_OUTPUT_HEADER
 import e2e.platform.EnvironmentOverlay
 import e2e.platform.createTemporaryDirectory
 import e2e.platform.currentWorkingDirectory
@@ -69,6 +70,9 @@ class E2eScenario private constructor(
     private var commandLockPath: String? = null
 
     val userSettingsPath: String = "$xdgConfigRoot/loadout/config.json"
+
+    /** The commands that `init` told the user to run after it adopted output files. */
+    var commandsSuggestedAfterAdoption: List<String> = emptyList()
 
     fun runCommand(
         vararg args: String,
@@ -344,6 +348,10 @@ class E2eScenario private constructor(
             }
         }
 
+    fun writeLocalLoadoutState(state: LocalLoadoutState) {
+        withScope { localLoadoutStateRepository.saveLocalState(state).unwrap("save local state") }
+    }
+
     fun readRepositorySettings(): RepositorySettings? =
         readWorkspaceFile(Constants.REPOSITORY_SETTINGS_FILE)?.let {
             serializer.deserialize(it, RepositorySettings.serializer()).unwrap("deserialize repository settings")
@@ -407,8 +415,6 @@ class E2eScenario private constructor(
         directory: String,
         fileName: String,
     ): String? = readFile("$directory/$fileName")
-
-    fun readGeneratedBody(fileName: String): String? = readGeneratedFile(fileName)?.stripGeneratedMetadata()
 
     override fun close() {
         restrictedDirectories.filter(::pathExists).forEach(::restoreDirectoryPermissions)
@@ -667,9 +673,17 @@ private fun isWindowsLikeHost(): Boolean =
             value.contains(".cmd", ignoreCase = true)
     }
 
-fun stripGeneratedMetadata(content: String): String {
-    val normalized = content.normalizeLineEndings()
-    return normalized.substringAfter("\n\n", missingDelimiterValue = normalized)
+/** Returns the fragment text. Fails unless the header and the injected guidance come first. */
+fun bodyAfterGuidance(content: String): String {
+    val sections = content.normalizeLineEndings().split("\n\n", limit = 3)
+    val guidance = sections.getOrNull(1).orEmpty()
+
+    check(sections.first().startsWith(GENERATED_OUTPUT_HEADER)) { "Expected a generated header in:\n$content" }
+    check(guidance.startsWith(usageGuidanceOpening) && '\n' !in guidance) {
+        "Expected one paragraph of injected guidance after the header in:\n$content"
+    }
+
+    return sections.getOrNull(2).orEmpty()
 }
 
 private fun CliktCommandTestResult.toCommandResult(): CommandResult =
@@ -692,8 +706,6 @@ private fun e2e.platform.ExternalProcessResult.toCommandResult(): CommandResult 
     )
 
 private fun String.normalizeLineEndings(): String = replace("\r\n", "\n")
-
-private fun String.stripGeneratedMetadata(): String = stripGeneratedMetadata(this)
 
 private fun CommandResult.requireSuccess(context: String) {
     check(exitCode == 0) {

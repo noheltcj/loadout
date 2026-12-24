@@ -23,6 +23,7 @@ import e2e.support.givenRepositoryOutputFilesAreSet
 import e2e.support.givenRepositorySettingsAreUnreadable
 import e2e.support.givenRepositorySettingsListOutputFiles
 import e2e.support.givenUserSettingsFileIsUnreadable
+import e2e.support.requireWorkspaceFile
 import e2e.support.shouldContainInOutput
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
@@ -37,6 +38,7 @@ private data class BrokenSettingsCase(
     val description: String,
     val seed: ScenarioSeed,
     val expectedWarning: String,
+    val expectedFallback: String,
 )
 
 private val brokenSettings =
@@ -45,32 +47,37 @@ private val brokenSettings =
             description = "the repository settings list an invalid output file",
             seed = { givenRepositorySettingsListOutputFiles("NOTES.txt", claudeFilePath) },
             expectedWarning = "Warning: Invalid output file 'NOTES.txt' in .loadout.json was ignored: ",
+            expectedFallback = "Until .loadout.json is fixed, Loadout will keep managing the same output files.\n",
         ),
         BrokenSettingsCase(
             description = "the repository settings are unreadable",
             seed = { givenRepositorySettingsAreUnreadable() },
             expectedWarning = "Warning: Could not read .loadout.json, so Loadout ignored it. ",
+            expectedFallback =
+            "Until .loadout.json is fixed, Loadout will keep managing the same output files and " +
+                "leave the injected guidance out of generated files.\n",
         ),
         BrokenSettingsCase(
             description = "the user settings are unreadable",
             seed = { givenUserSettingsFileIsUnreadable() },
             expectedWarning = "Warning: Could not read the user settings in ",
+            expectedFallback =
+            "Until your user settings are fixed, Loadout will keep managing the same output files and " +
+                "leave the injected guidance out of generated files.\n",
         ),
     )
 
 class StatusE2eSpec : E2eBehaviorSuite({
     context("loadout status spec") {
-        given("no current loadout is set") {
-            action("loadout is run without a subcommand") {
-                val execution by memoizedAction()
+        action("loadout is run without a subcommand") {
+            val execution by memoizedAction()
 
-                then("it outputs that no current loadout is set") {
-                    execution.result.stdout.shouldContain("No current loadout set.")
-                }
+            then("it outputs that no current loadout is set") {
+                execution.result.shouldContainInStdout("No current loadout set.")
+            }
 
-                then("it exits with result 0") {
-                    execution.result.shouldHaveExitCode(0)
-                }
+            then("it exits with result 0") {
+                execution.result.shouldHaveExitCode(0)
             }
         }
 
@@ -92,6 +99,9 @@ class StatusE2eSpec : E2eBehaviorSuite({
 
                 then("it outputs the current loadout name") {
                     execution.result.shouldContainInStdout("Current loadout: alpha")
+                }
+
+                then("it prints no warning") {
                     execution.result.shouldHaveNoUnexpectedStderr()
                 }
 
@@ -99,8 +109,9 @@ class StatusE2eSpec : E2eBehaviorSuite({
                     execution.result.shouldContainInStdout("Fragments: 1")
                 }
 
-                then("it outputs the composed content length") {
-                    execution.result.shouldContainInStdout("Composed output:")
+                then("it outputs the character count of each generated file") {
+                    val characterCount = execution.scenario.requireWorkspaceFile(claudeFilePath).length
+                    execution.result.shouldContainInStdout("Generated files: $characterCount characters per file\n")
                 }
             }
 
@@ -241,10 +252,8 @@ class StatusE2eSpec : E2eBehaviorSuite({
                             execution.result.shouldContainInStderr(brokenSetting.expectedWarning)
                         }
 
-                        then("it says that it keeps the files it manages until the settings are fixed") {
-                            execution.result.shouldContainInStderr(
-                                " fixed, Loadout will keep managing the same output files.\n"
-                            )
+                        then("it says what it does until the settings are fixed") {
+                            execution.result.shouldContainInStderr(brokenSetting.expectedFallback)
                         }
 
                         then("it exits with result 0") {
@@ -362,6 +371,9 @@ class StatusE2eSpec : E2eBehaviorSuite({
 
                 then("it outputs that the current loadout no longer exists") {
                     execution.result.shouldContainInOutput("Loadout 'alpha' not found")
+                }
+
+                then("it prints no stale output warning") {
                     execution.result.shouldNotHaveStaleWarning()
                 }
 

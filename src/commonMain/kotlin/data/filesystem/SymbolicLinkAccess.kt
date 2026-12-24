@@ -9,7 +9,7 @@ import domain.repository.FileQueryRepository
 internal fun FileQueryRepository.isCertainlyAbsent(path: String): Boolean =
     entryAt(path) == Result.Success(PathEntry.Absent) && !isBeneathUnresolvableLink(path)
 
-/** Writing through a dangling link could create a file at an unexpected path. */
+/** A dangling link looks like a missing file, and writing through it could create one at an unexpected path. */
 internal fun FileQueryRepository.rejectUnresolvableLink(path: String): Result<Unit, LoadoutError> =
     if (isUnresolvableLink(path)) {
         Result.Error(LoadoutError.UnresolvableSymbolicLink(path))

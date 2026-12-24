@@ -12,6 +12,7 @@ import e2e.support.claudeFilePath
 import e2e.support.defaultOutputFilePaths
 import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
+import e2e.support.generatedFile
 import e2e.support.gitExcludeFilePath
 import e2e.support.givenConfigPointsAtDeletedLoadout
 import e2e.support.givenCurrentLoadoutFragmentWasDeleted
@@ -30,15 +31,15 @@ import e2e.support.givenRepositoryDefaultLoadoutIsSet
 import e2e.support.givenRepositorySettingsAreUnreadable
 import e2e.support.givenRepositorySettingsTrustFragmentHosts
 import e2e.support.givenTwoLoadoutsExistAndAlphaIsCurrent
-import e2e.support.requireGeneratedBody
+import e2e.support.requireBodyAfterGuidance
 import e2e.support.requireRecordedDigest
 import e2e.support.secondFragmentContent
 import e2e.support.shouldContainInOutput
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveNoUnexpectedStderr
 import e2e.support.shouldHaveStaleWarning
@@ -103,7 +104,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 val execution by memoizedAction("sync", "--auto", seed = outputFileIsMissing)
 
                 then("it regenerates the file from the active loadout") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
             }
         }
@@ -164,8 +165,8 @@ class SyncE2eSpec : E2eBehaviorSuite({
                         )
                     }
 
-                    then("it prints only the content of alpha on standard output") {
-                        execution.result.stdout shouldBe "$firstFragmentContent\n"
+                    then("it prints only alpha's generated file on standard output") {
+                        execution.result.stdout shouldBe generatedFile(firstFragmentContent, loadoutName = "alpha")
                     }
 
                     then("it exits with result 0") {
@@ -176,8 +177,10 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 action("loadout sync is run with --std-out") {
                     val execution by memoizedAction("sync", "--std-out", seed = defaultLoadoutIsUnknown)
 
-                    then("it prints nothing to stderr") {
-                        execution.result.shouldHaveNoUnexpectedStderr()
+                    then("it warns that the repository settings could not be read") {
+                        execution.result.shouldContainInStderr(
+                            "Warning: Could not read .loadout.json, so Loadout ignored it. "
+                        )
                     }
                 }
             }
@@ -231,7 +234,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 val execution by memoizedCapturedExecution(
                     seed = currentLoadoutIsAlreadySynchronized,
                     capture = {
-                        requireGeneratedBody()
+                        requireBodyAfterGuidance()
                     },
                 ) { _ ->
                     runCommand("sync")
@@ -242,7 +245,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it does not rewrite the output files") {
-                    execution.scenario.requireGeneratedBody() shouldBe execution.captured
+                    execution.scenario.requireBodyAfterGuidance() shouldBe execution.captured
                 }
             }
 
@@ -291,7 +294,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                     seed = currentLoadoutIsAlreadySynchronized,
                     capture = {
                         SynchronizedLoadoutCapture(
-                            generatedBody = requireGeneratedBody(),
+                            generatedBody = requireBodyAfterGuidance(),
                             localState = readLocalLoadoutState(),
                         )
                     },
@@ -304,7 +307,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it does not write files") {
-                    execution.scenario.requireGeneratedBody() shouldBe execution.captured.generatedBody
+                    execution.scenario.requireBodyAfterGuidance() shouldBe execution.captured.generatedBody
                 }
 
                 then("it does not change the local state") {
@@ -369,7 +372,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 val execution by memoizedAction("sync", seed = fragmentsHaveChanged)
 
                 then("it recomposes the current loadout") {
-                    execution.scenario.shouldHaveGeneratedBody(updatedContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(updatedContent)
                 }
 
                 then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
@@ -404,7 +407,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it leaves the output files unchanged") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
 
                     then("it exits with result 1") {
@@ -427,7 +430,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it leaves the output files unchanged") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
 
                     then("it exits with result 1") {
@@ -446,7 +449,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                     val execution by memoizedAction("sync", seed = gitCannotRun)
 
                     then("it recomposes the current loadout") {
-                        execution.scenario.shouldHaveGeneratedBody(updatedContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(updatedContent)
                     }
 
                     then("it exits with result 0") {
@@ -480,7 +483,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                         }
 
                         then("it leaves the output files unchanged") {
-                            execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                            execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                         }
 
                         then("it does not change the local state") {
@@ -507,7 +510,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                         }
 
                         then("it leaves the output files unchanged") {
-                            execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                            execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                         }
 
                         then("it exits with result 1") {
@@ -553,7 +556,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it does not write files") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it does not change the local state") {

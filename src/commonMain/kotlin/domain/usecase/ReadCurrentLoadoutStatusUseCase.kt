@@ -1,13 +1,14 @@
 package domain.usecase
 
-import domain.entity.ComposedOutput
 import domain.entity.Loadout
 import domain.entity.LocalLoadoutState
 import domain.entity.LocalLoadoutStateReading
+import domain.entity.RenderedOutput
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.policy.OutputFilePath
 import domain.repository.LocalLoadoutStateRepository
+import domain.settings.EffectiveSettings
 
 sealed interface CurrentLoadoutStatus {
     /** Removing a loadout or interrupting the first activation can leave [managedPaths] without an active loadout. */
@@ -15,7 +16,7 @@ sealed interface CurrentLoadoutStatus {
 
     data class Active(
         val loadout: Loadout,
-        val composedOutput: ComposedOutput,
+        val rendered: RenderedOutput,
     ) : CurrentLoadoutStatus
 }
 
@@ -24,21 +25,28 @@ class ReadCurrentLoadoutStatusUseCase(
     private val localLoadoutStateRepository: LocalLoadoutStateRepository,
     private val getLoadout: GetLoadoutUseCase,
     private val composeLoadout: ComposeLoadoutUseCase,
+    private val renderLoadoutOutput: RenderLoadoutOutputUseCase,
 ) {
-    operator fun invoke(): Result<CurrentLoadoutStatus, LoadoutError> =
+    operator fun invoke(settings: EffectiveSettings): Result<CurrentLoadoutStatus, LoadoutError> =
         when (val reading = localLoadoutStateRepository.loadLocalState()) {
             is LocalLoadoutStateReading.Unreadable ->
                 Result.Success(CurrentLoadoutStatus.NoCurrentLoadout(managedPaths = emptySet()))
 
-            is LocalLoadoutStateReading.Readable -> readStatus(reading.state)
+            is LocalLoadoutStateReading.Readable -> readStatus(reading.state, settings)
         }
 
-    private fun readStatus(state: LocalLoadoutState): Result<CurrentLoadoutStatus, LoadoutError> =
+    private fun readStatus(
+        state: LocalLoadoutState,
+        settings: EffectiveSettings,
+    ): Result<CurrentLoadoutStatus, LoadoutError> =
         state.activeLoadoutName
             ?.let { name ->
                 getLoadout(name).flatMap { loadout ->
                     composeLoadout(loadout).map { composedOutput ->
-                        CurrentLoadoutStatus.Active(loadout, composedOutput)
+                        CurrentLoadoutStatus.Active(
+                            loadout = loadout,
+                            rendered = renderLoadoutOutput(RenderLoadoutOutputInput(composedOutput, settings)),
+                        )
                     }
                 }
             }

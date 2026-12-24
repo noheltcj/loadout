@@ -1,13 +1,14 @@
 package cli.commands
 
 import cli.commands.extension.SettingsWarningGroup
+import cli.commands.extension.SuggestedArgument
+import cli.commands.extension.SuggestedCommand
 import cli.commands.extension.describe
 import cli.commands.extension.displayPath
 import cli.commands.extension.echoGitIgnoreRulesWarning
-import cli.commands.extension.echoOutputFilesWarnings
 import cli.commands.extension.echoRepositorySettingsWarnings
+import cli.commands.extension.echoSettingsFallbacks
 import cli.commands.extension.echoUserSettingsWarnings
-import cli.commands.extension.loadoutCommandLine
 import cli.echoError
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.Context
@@ -16,21 +17,26 @@ import com.github.ajalt.clikt.parameters.options.convert
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
+import com.github.ajalt.clikt.parameters.types.choice
 import com.github.ajalt.clikt.parameters.types.int
 import domain.entity.RepositorySettings
 import domain.entity.UserSettingsFile
 import domain.entity.error.LoadoutError
+import domain.guidance.GuidanceInjection
+import domain.guidance.GuidanceInjectionReading
+import domain.guidance.guidanceInjection
 import domain.policy.FragmentsHomeReading
 import domain.policy.OutputFilesReading
-import domain.policy.RepositorySettingsRepair
 import domain.policy.RepositorySettingsRepairWarning
 import domain.policy.SettingsLayer
-import domain.policy.reportUnreadableSettings
-import domain.usecase.GetRepairableRepositorySettingsUseCase
+import domain.policy.pathOrDefault
+import domain.settings.EffectiveSettings
+import domain.settings.RepositorySettingsReading
+import domain.settings.ResolveEffectiveSettingsUseCase
+import domain.settings.readableSettings
 import domain.usecase.GetUserSettingsUseCase
 import domain.usecase.IgnoreFragmentsHomesUseCase
 import domain.usecase.LocatedUserSettings
-import domain.usecase.OutputFilesResolution
 import domain.usecase.OutputFilesSource
 import domain.usecase.OutputFilesSubstitute
 import domain.usecase.RepositoryModeSelection
@@ -47,9 +53,11 @@ private const val TRUST_FRAGMENT_HOST_OPTION = "--trust-fragment-host"
 private const val UNTRUST_FRAGMENT_HOST_OPTION = "--untrust-fragment-host"
 private const val MAXIMUM_FRAGMENT_BYTES_OPTION = "--maximum-fragment-bytes"
 private const val UNKNOWN_SETTING = "unknown"
+private const val ENABLED_SETTING = "on"
+private const val DISABLED_SETTING = "off"
 
 class ConfigCommand(
-    private val getRepositorySettings: GetRepairableRepositorySettingsUseCase,
+    private val resolveEffectiveSettings: ResolveEffectiveSettingsUseCase,
     private val updateRepositorySettings: UpdateRepositorySettingsUseCase,
     private val ignoreFragmentsHomes: IgnoreFragmentsHomesUseCase,
     private val resolveOutputFiles: ResolveOutputFilesUseCase,
@@ -100,6 +108,13 @@ class ConfigCommand(
         .flag(default = false)
         .help("Clear this list to use the repository's list or the built-in defaults")
 
+    private val injectGuidance by option("--inject-guidance")
+        .choice(ENABLED_SETTING to true, DISABLED_SETTING to false)
+        .help(
+            "Turn the usage guidance in generated files on or off. " +
+                "Turning it off in either the repository or your personal settings omits it"
+        )
+
     override fun run() {
         if (user) {
             runForUser()
@@ -126,35 +141,37 @@ class ConfigCommand(
                 maximumFragmentCopyBytes?.let(RepositorySettingsUpdateInput::MaximumFragmentCopyBytes),
                 outputFiles?.let(RepositorySettingsUpdateInput::OutputFiles),
                 RepositorySettingsUpdateInput.UnsetOutputFiles.takeIf { unsetOutputFiles },
+                injectGuidance?.let(RepositorySettingsUpdateInput::InjectGuidance),
             )
 
         if (requestedUpdates.size > 1) {
             fail("Change one repository setting at a time.")
         }
 
+        val savedSettings = resolveEffectiveSettings()
         val requestedUpdate = requestedUpdates.singleOrNull()
-        val fragmentsHomeBeforeUpdate =
-            if (requestedUpdate is RepositorySettingsUpdateInput.FragmentsHome) readKnownFragmentsHome() else null
-        val result = requestedUpdate?.let(updateRepositorySettings::invoke) ?: getRepositorySettings()
+        val settings = requestedUpdate?.let { update -> applyUpdate(savedSettings, update) } ?: savedSettings
 
-        result
-            .fold(
-                onSuccess = { repair ->
-                    echoRepositorySettings(repair)
-                    echoOutputFiles(resolveOutputFiles(repair))
-                    reportedSettingsWarnings = SettingsWarningGroup.entries.toSet()
-                    if (requestedUpdate is RepositorySettingsUpdateInput.FragmentsHome) {
-                        updateIgnoreRules(fragmentsHomeBeforeUpdate, repair.settings.fragmentsHome)
-                    }
-                },
-                onError = ::fail,
+        echoRepositorySettings(settings.repositorySettings)
+        echoGeneratedFileSettings(settings)
+        reportedSettingsWarnings = SettingsWarningGroup.entries.toSet()
+        if (requestedUpdate is RepositorySettingsUpdateInput.FragmentsHome) {
+            val replacedFragmentsHome = savedSettings.repositorySettings.fragmentsHome
+
+            updateIgnoreRules(
+                replacedFragmentsHome = (replacedFragmentsHome as? FragmentsHomeReading.Known)?.path,
+                savedFragmentsHome = settings.repositorySettings.fragmentsHome.pathOrDefault,
             )
+        }
     }
 
-    private fun readKnownFragmentsHome(): String? =
-        getRepositorySettings().fold(
-            onSuccess = { repair -> (repair.fragmentsHome as? FragmentsHomeReading.Known)?.path },
-            onError = { null },
+    private fun applyUpdate(
+        settings: EffectiveSettings,
+        update: RepositorySettingsUpdateInput,
+    ): EffectiveSettings =
+        updateRepositorySettings(settings.repositorySettings, update).fold(
+            onSuccess = { updatedSettings -> settings.copy(repositorySettings = updatedSettings) },
+            onError = ::fail,
         )
 
     private fun updateIgnoreRules(
@@ -166,7 +183,11 @@ class ConfigCommand(
             onError = { error ->
                 echoGitIgnoreRulesWarning(
                     error = error,
-                    retryCommand = loadoutCommandLine(listOf(COMMAND_NAME, FRAGMENTS_HOME_OPTION, savedFragmentsHome)),
+                    retryCommand =
+                    SuggestedCommand(
+                        COMMAND_NAME,
+                        SuggestedArgument.Option(FRAGMENTS_HOME_OPTION, savedFragmentsHome),
+                    ).commandLine,
                     modeSelection = RepositoryModeSelection.Recorded,
                 )
             },
@@ -187,6 +208,7 @@ class ConfigCommand(
             listOfNotNull(
                 outputFiles?.let(UserSettingsUpdateInput::OutputFiles),
                 UserSettingsUpdateInput.UnsetOutputFiles.takeIf { unsetOutputFiles },
+                injectGuidance?.let(UserSettingsUpdateInput::InjectGuidance),
             )
 
         if (requestedUpdates.size > 1) {
@@ -218,33 +240,30 @@ class ConfigCommand(
             MAXIMUM_FRAGMENT_BYTES_OPTION.takeIf { maximumFragmentCopyBytes != null },
         )
 
-    private fun echoRepositorySettings(repair: RepositorySettingsRepair) {
-        echoRepositorySettingsWarnings(repair.warnings)
-        val settings = repair.settings
-        val settingsAreUnreadable = repair.warnings.reportUnreadableSettings
-        val trustedHosts = settings.trustedFragmentSourceHosts.ifEmpty { listOf("none") }.joinToString()
-        val copyLimitIsUnknown =
-            settingsAreUnreadable ||
-                repair.warnings.any { it is RepositorySettingsRepairWarning.InvalidCopyLimitIgnored }
+    private fun echoRepositorySettings(reading: RepositorySettingsReading) {
+        val settings = reading.readableSettings
 
+        echoRepositorySettingsWarnings(reading.warnings)
         echo(
             when {
-                settingsAreUnreadable -> "Default loadout: $UNKNOWN_SETTING"
+                settings == null -> "Default loadout: $UNKNOWN_SETTING"
                 settings.defaultLoadoutName == null -> "No repository default loadout set."
                 else -> "Default loadout: ${settings.defaultLoadoutName}"
             }
         )
-        echo("Fragments home: ${repair.fragmentsHome.describe()}")
-        echo("Trusted fragment source hosts: ${if (settingsAreUnreadable) UNKNOWN_SETTING else trustedHosts}")
-        echo(
-            "Maximum fragment copy size: " +
-                if (copyLimitIsUnknown) UNKNOWN_SETTING else "${settings.maximumFragmentCopyBytes} bytes"
-        )
+        echo("Fragments home: ${reading.fragmentsHome.describe()}")
+        echo("Trusted fragment source hosts: ${settings?.describeTrustedHosts() ?: UNKNOWN_SETTING}")
+        echo("Maximum fragment copy size: ${reading.describeCopyLimit()}")
     }
 
-    private fun echoOutputFiles(resolution: OutputFilesResolution) {
-        echoOutputFilesWarnings(resolution)
-        echo("Output files: ${resolution.outputFiles.describe()} (${resolution.source.describe()})")
+    private fun echoGeneratedFileSettings(settings: EffectiveSettings) {
+        val outputFiles = resolveOutputFiles(settings)
+        val guidanceInjection = settings.guidanceInjection
+
+        echoUserSettingsWarnings(outputFiles)
+        echoSettingsFallbacks(outputFiles.source, guidanceInjection)
+        echo("Output files: ${outputFiles.outputFiles.describe()} (${outputFiles.source.describe()})")
+        echo("Injected guidance: ${guidanceInjection.describe()}")
     }
 
     private fun echoUserSettings(userSettings: LocatedUserSettings) {
@@ -252,6 +271,7 @@ class ConfigCommand(
         val notCreated = if (userSettings.file is UserSettingsFile.Absent) " (not created)" else ""
         echo("User settings: ${userSettings.file.location.displayPath}$notCreated")
         echo("Output files: ${userSettings.repair.outputFiles.describe()}")
+        echo("Injected guidance: ${userSettings.file.guidanceInjection.describe()}")
     }
 
     private fun fail(error: LoadoutError): Nothing {
@@ -267,6 +287,16 @@ class ConfigCommand(
     companion object {
         private const val COMMAND_NAME = "config"
     }
+}
+
+private fun RepositorySettings.describeTrustedHosts(): String =
+    trustedFragmentSourceHosts.ifEmpty { listOf("none") }.joinToString()
+
+private fun RepositorySettingsReading.describeCopyLimit(): String {
+    val isKnown = warnings.none { it is RepositorySettingsRepairWarning.InvalidCopyLimitIgnored }
+
+    return readableSettings?.takeIf { isKnown }?.let { settings -> "${settings.maximumFragmentCopyBytes} bytes" }
+        ?: UNKNOWN_SETTING
 }
 
 private fun OutputFilesSource.describe(): String =
@@ -301,6 +331,25 @@ private fun OutputFilesReading.describe(): String =
         OutputFilesReading.NotSet -> "not set"
         is OutputFilesReading.Listed -> outputFiles.describe()
         is OutputFilesReading.Unknown -> validEntries.takeIf { it.isNotEmpty() }?.describe() ?: UNKNOWN_SETTING
+    }
+
+private fun GuidanceInjection.describe(): String =
+    when (this) {
+        GuidanceInjection.Enabled -> ENABLED_SETTING
+        is GuidanceInjection.Disabled -> {
+            val responsibleSettings =
+                disabledBy.toList().describe(repositoryLayer = "repository setting", userLayer = "your user setting")
+
+            "$DISABLED_SETTING ($responsibleSettings)"
+        }
+
+        is GuidanceInjection.Unknown -> "$UNKNOWN_SETTING (could not read ${unreadableLayers.toList().describe()})"
+    }
+
+private fun GuidanceInjectionReading.describe(): String =
+    when (this) {
+        is GuidanceInjectionReading.Known -> if (isEnabled) ENABLED_SETTING else DISABLED_SETTING
+        GuidanceInjectionReading.Unknown -> UNKNOWN_SETTING
     }
 
 private fun FragmentsHomeReading.describe(): String =

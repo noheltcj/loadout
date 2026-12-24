@@ -5,6 +5,7 @@ import com.github.ajalt.clikt.core.CliktCommand
 import domain.entity.RepositorySettings
 import domain.entity.UserSettingsLocation
 import domain.entity.error.LoadoutError
+import domain.guidance.GuidanceInjection
 import domain.policy.RepositorySettingsRepairWarning
 import domain.policy.SettingsLayer
 import domain.policy.UserSettingsRepairWarning
@@ -52,7 +53,7 @@ private fun RepositorySettingsRepairWarning.describe(): String =
                 "${error.validationMessage}."
     }
 
-fun CliktCommand.echoOutputFilesWarnings(
+fun CliktCommand.echoUserSettingsWarnings(
     resolution: OutputFilesResolution,
     groups: List<SettingsWarningGroup> = SettingsWarningGroup.entries,
 ) {
@@ -62,21 +63,69 @@ fun CliktCommand.echoOutputFilesWarnings(
     if (SettingsWarningGroup.RepositorySpecificUserSettings in groups) {
         echoUserSettingsWarnings(resolution.repositorySpecificUserSettingsWarnings)
     }
-    val source = resolution.source
+}
 
-    if (source is OutputFilesSource.Fallback &&
-        source.substitute == OutputFilesSubstitute.ManagedFiles &&
-        source.layerToRepair.warningGroup in groups
-    ) {
-        echo(
-            when (source.layerToRepair) {
-                SettingsLayer.Repository -> "Until ${Constants.REPOSITORY_SETTINGS_FILE} is fixed, "
-                SettingsLayer.User -> "Until your user settings are fixed, "
-            } + "Loadout will keep managing the same output files.",
-            err = true,
-        )
+/** Fallbacks that end with the same repair share one sentence. */
+fun CliktCommand.echoSettingsFallbacks(
+    outputFilesSource: OutputFilesSource,
+    guidanceInjection: GuidanceInjection,
+    groups: List<SettingsWarningGroup> = SettingsWarningGroup.entries,
+) {
+    listOfNotNull(outputFilesSource.describeFallback(), guidanceInjection.describeFallback())
+        .filter { fallback -> fallback.layersToRepair.any { layer -> layer.warningGroup in groups } }
+        .groupBy(SettingsFallback::layersToRepair, SettingsFallback::effect)
+        .forEach { (layersToRepair, effects) -> echoSettingsFallback(layersToRepair, effects) }
+}
+
+fun CliktCommand.echoOmittedGuidance(guidanceInjection: GuidanceInjection) {
+    guidanceInjection.describeFallback()?.let { fallback ->
+        echoSettingsFallback(fallback.layersToRepair, listOf(fallback.effect))
     }
 }
+
+private data class SettingsFallback(
+    val layersToRepair: List<SettingsLayer>,
+    val effect: String,
+)
+
+private fun OutputFilesSource.describeFallback(): SettingsFallback? =
+    (this as? OutputFilesSource.Fallback)
+        ?.takeIf { source -> source.substitute == OutputFilesSubstitute.ManagedFiles }
+        ?.let { source -> SettingsFallback(listOf(source.layerToRepair), "keep managing the same output files") }
+
+private fun GuidanceInjection.describeFallback(): SettingsFallback? =
+    when (this) {
+        GuidanceInjection.Enabled,
+        is GuidanceInjection.Disabled,
+        -> null
+
+        is GuidanceInjection.Unknown ->
+            SettingsFallback(unreadableLayers.toList(), "leave the injected guidance out of generated files")
+    }
+
+private fun CliktCommand.echoSettingsFallback(
+    layersToRepair: List<SettingsLayer>,
+    effects: List<String>,
+) {
+    val verb = if (layersToRepair == listOf(SettingsLayer.Repository)) "is" else "are"
+
+    echo(
+        "Until ${layersToRepair.describe()} $verb fixed, Loadout will ${effects.joinToString(" and ")}.",
+        err = true,
+    )
+}
+
+/** By default, names the settings to fix. */
+fun List<SettingsLayer>.describe(
+    repositoryLayer: String = Constants.REPOSITORY_SETTINGS_FILE,
+    userLayer: String = "your user settings",
+): String =
+    joinToString(" and ") { layer ->
+        when (layer) {
+            SettingsLayer.Repository -> repositoryLayer
+            SettingsLayer.User -> userLayer
+        }
+    }
 
 private val SettingsLayer.warningGroup: SettingsWarningGroup
     get() =

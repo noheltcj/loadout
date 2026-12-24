@@ -5,23 +5,31 @@ package unit.usecase
 import data.repository.FileBasedLoadoutRepository
 import data.repository.Sha256FileDigestRepository
 import data.serialization.JsonSerializer
-import domain.entity.ComposedOutput
 import domain.entity.CreationCause
 import domain.entity.DroppedOutputAction
 import domain.entity.GitTracking
 import domain.entity.LocalLoadoutState
 import domain.entity.LocalLoadoutStateReading
 import domain.entity.OutputPlan
+import domain.entity.RenderedOutput
+import domain.entity.RepositorySettings
 import domain.entity.RequestedOutputAction
 import domain.entity.error.AdoptionRejection
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.NonEmptyList
 import domain.entity.packaging.Result
 import domain.entity.recordsBeforeRemovals
+import domain.guidance.GuidanceInjection
+import domain.policy.GENERATED_OUTPUT_HEADER
 import domain.policy.OutputFilePath
+import domain.policy.repairRepositorySettings
 import domain.repository.GitIndexRepository
+import domain.settings.RepositorySettingsReading
+import domain.usecase.ActivationContext
 import domain.usecase.FindLinkedFragmentSourcesUseCase
 import domain.usecase.InspectOutputPathUseCase
+import domain.usecase.OutputFilesResolution
+import domain.usecase.OutputFilesSource
 import domain.usecase.PlanOutputChangesInput
 import domain.usecase.PlanOutputChangesUseCase
 import io.kotest.core.spec.style.BehaviorSpec
@@ -31,12 +39,12 @@ import unit.policy.loadoutFileLocations
 import unit.support.FileOperation
 import unit.support.InMemoryFileRepository
 
+private const val LOADOUT_NAME = "team"
+private const val GENERATED_CONTENT = "$GENERATED_OUTPUT_HEADER\n\nGuidance"
 private const val HAND_WRITTEN_CONTENT = "# Team guidance\n"
 
 private val uppercasePath = OutputFilePath("AGENTS.md")
 private val lowercasePath = OutputFilePath("agents.md")
-private val composedOutput = ComposedOutput(loadoutName = "team", content = "Guidance", fragmentCount = 1)
-private val generatedContent = composedOutput.toFileContent()
 
 private class FixedGitIndexRepository(private val tracking: GitTracking) : GitIndexRepository {
     override fun findTracking(paths: Set<OutputFilePath>): Result<GitTracking, LoadoutError> = Result.Success(tracking)
@@ -48,12 +56,21 @@ private class PlannerSeed(
 ) {
     private val fileDigestRepository = Sha256FileDigestRepository(files)
 
-    val generatedDigest = fileDigestRepository.digestContent(generatedContent)
+    val generatedDigest = fileDigestRepository.digestContent(GENERATED_CONTENT)
+
+    private val rendered =
+        RenderedOutput(
+            LOADOUT_NAME,
+            fragmentCount = 1,
+            content = GENERATED_CONTENT,
+            digest = generatedDigest,
+            guidanceInjection = GuidanceInjection.Enabled,
+        )
 
     val localState =
         LocalLoadoutStateReading.Readable(
             LocalLoadoutState(
-                activeLoadoutName = composedOutput.loadoutName,
+                activeLoadoutName = LOADOUT_NAME,
                 managedOutputs = mapOf(uppercasePath to generatedDigest),
             )
         )
@@ -64,7 +81,6 @@ private class PlannerSeed(
     ): Result<OutputPlan, LoadoutError> =
         PlanOutputChangesUseCase(
             fileQueryRepository = files,
-            fileDigestRepository = fileDigestRepository,
             gitIndexRepository = FixedGitIndexRepository(tracking),
             findLinkedFragmentSources =
             FindLinkedFragmentSourcesUseCase(
@@ -78,15 +94,33 @@ private class PlannerSeed(
                 fileQueryRepository = files,
             ),
             inspectOutputPath = InspectOutputPathUseCase(files, fileDigestRepository),
-        )(PlanOutputChangesInput(composedOutput, requestedPaths, localState, adoptedPaths))
+        )(PlanOutputChangesInput(rendered, contextRequesting(requestedPaths), localState, adoptedPaths))
 }
+
+private fun contextRequesting(requestedPaths: List<OutputFilePath>): ActivationContext =
+    ActivationContext(
+        repositorySettings =
+        RepositorySettingsReading.Readable(
+            repairRepositorySettings(
+                RepositorySettings(outputFiles = requestedPaths.map(OutputFilePath::value)),
+                loadoutFileLocations,
+            )
+        ),
+        outputFiles =
+        OutputFilesResolution(
+            outputFiles = requestedPaths,
+            source = OutputFilesSource.RepositorySetting,
+            generalUserSettingsWarnings = emptyList(),
+            repositorySpecificUserSettingsWarnings = emptyList(),
+        ),
+    )
 
 private fun Result<OutputPlan, LoadoutError>.requireReadyPlan(): OutputPlan.Ready =
     shouldBeInstanceOf<Result.Success<OutputPlan>>().value.shouldBeInstanceOf<OutputPlan.Ready>()
 
 class PlanOutputChangesSpec : BehaviorSpec({
     Given("a recorded output file AGENTS.md") {
-        fun recordedAgentsFile() = PlannerSeed(InMemoryFileRepository(mapOf(uppercasePath.value to generatedContent)))
+        fun recordedAgentsFile() = PlannerSeed(InMemoryFileRepository(mapOf(uppercasePath.value to GENERATED_CONTENT)))
 
         Given("agents.md names the same file") {
             val seed = recordedAgentsFile().apply { files.addAlias(lowercasePath.value, uppercasePath.value) }
@@ -149,7 +183,7 @@ class PlanOutputChangesSpec : BehaviorSpec({
             PlannerSeed(
                 files =
                 InMemoryFileRepository(
-                    mapOf(trackedPath.value to HAND_WRITTEN_CONTENT, uppercasePath.value to generatedContent)
+                    mapOf(trackedPath.value to HAND_WRITTEN_CONTENT, uppercasePath.value to GENERATED_CONTENT)
                 ),
                 tracking = GitTracking.InsideRepository(mapOf(trackedPath to trackedPath.value)),
             )
@@ -165,6 +199,7 @@ class PlanOutputChangesSpec : BehaviorSpec({
                 plan shouldBe
                     Result.Error(
                         LoadoutError.AdoptionsRejected(
+                            rejections =
                             NonEmptyList(
                                 first = AdoptionRejection.NotAnOutputFile("README.md"),
                                 rest =
@@ -173,7 +208,10 @@ class PlanOutputChangesSpec : BehaviorSpec({
                                     AdoptionRejection.Absent(absentPath.value),
                                     AdoptionRejection.AlreadyManaged(uppercasePath.value),
                                 ),
-                            )
+                            ),
+                            repositorySettingsWarnings = emptyList(),
+                            userSettingsWarnings = emptyList(),
+                            layerToRepair = null,
                         )
                     )
             }

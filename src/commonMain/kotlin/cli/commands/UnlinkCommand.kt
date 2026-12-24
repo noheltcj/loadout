@@ -13,7 +13,7 @@ import domain.usecase.UnlinkFragmentFromLoadoutUseCase
 class UnlinkCommand(
     private val unlinkFragmentFromLoadout: UnlinkFragmentFromLoadoutUseCase,
 ) : CliktCommand(
-    name = "unlink",
+    name = COMMAND_NAME,
 ) {
     override fun help(context: Context): String = "Unlink a fragment from a loadout"
 
@@ -47,5 +47,9 @@ class UnlinkCommand(
                 throw ProgramResult(1)
             },
         )
+    }
+
+    companion object {
+        const val COMMAND_NAME = "unlink"
     }
 }

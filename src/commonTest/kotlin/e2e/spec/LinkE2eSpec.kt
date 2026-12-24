@@ -15,8 +15,8 @@ import e2e.support.secondFragmentPath
 import e2e.support.shouldContainInOutput
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveLoadoutFragments
 import e2e.support.shouldHaveStaleWarning
 import e2e.support.thirdFragmentContent
@@ -356,7 +356,7 @@ class LinkE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it does not rewrite generated files automatically") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it causes the next read-only command to warn that the current loadout is not synchronized") {

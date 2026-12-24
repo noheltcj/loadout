@@ -17,6 +17,7 @@ import e2e.support.givenLoadoutBinaryIsOnlyOnThePath
 import e2e.support.givenOutputFileWasEdited
 import e2e.support.postCheckoutHookPath
 import e2e.support.postMergeHookPath
+import e2e.support.requireBodyAfterGuidance
 import e2e.support.requireWorkspaceFile
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldHaveExitCode
@@ -76,7 +77,7 @@ class HookE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it refreshes the generated prompt files for the checked out branch") {
-                        execution.scenario.readGeneratedBody(claudeFilePath) shouldBe updatedContent
+                        execution.scenario.requireBodyAfterGuidance() shouldBe updatedContent
                     }
                 }
             }
@@ -97,7 +98,7 @@ class HookE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it refreshes the generated prompt files after the merge") {
-                        execution.scenario.readGeneratedBody(claudeFilePath) shouldBe mergedContent
+                        execution.scenario.requireBodyAfterGuidance() shouldBe mergedContent
                     }
                 }
             }
@@ -213,7 +214,7 @@ class HookE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it regenerates CLAUDE.md") {
-                    execution.scenario.readGeneratedBody(claudeFilePath) shouldBe INITIAL_FRAGMENT_CONTENT
+                    execution.scenario.requireBodyAfterGuidance() shouldBe INITIAL_FRAGMENT_CONTENT
                 }
             }
         }
@@ -231,7 +232,7 @@ class HookE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it regenerates CLAUDE.md") {
-                    execution.scenario.readGeneratedBody(claudeFilePath) shouldBe INITIAL_FRAGMENT_CONTENT
+                    execution.scenario.requireBodyAfterGuidance() shouldBe INITIAL_FRAGMENT_CONTENT
                 }
             }
         }

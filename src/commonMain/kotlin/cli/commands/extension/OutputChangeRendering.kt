@@ -17,11 +17,13 @@ import domain.entity.PendingCleanup
 import domain.entity.PreparationFailure
 import domain.entity.ReleaseReason
 import domain.entity.ReleasingAction
+import domain.entity.RenderedOutput
 import domain.entity.RequestedOutputAction
+import domain.guidance.GuidanceInjection
 import domain.policy.FragmentsHomeReading
 import domain.policy.OutputFilePath
 import domain.policy.SettingsLayer
-import domain.policy.reportUnreadableSettings
+import domain.settings.RepositorySettingsReading
 import domain.usecase.ActivationContext
 import domain.usecase.ConfigureGitIgnoreRulesResult
 import domain.usecase.GitVisibility
@@ -32,7 +34,7 @@ import domain.usecase.RepositoryModeSelection
 import domain.usecase.layerToRepairBeforeRetry
 import domain.usecase.pathsToAdoptOnRetry
 
-private val SYNC_ARGUMENTS = listOf("sync")
+private val SYNC_COMMAND = SuggestedCommand("sync")
 
 private data class FragmentMove(
     val originalPath: OutputFilePath,
@@ -43,48 +45,46 @@ private data class FragmentMove(
 val LoadoutActivation.isComplete: Boolean
     get() = this is LoadoutActivation.Finished && application.pendingCleanup.isEmpty()
 
-/** Omit `--adopt` from [retryArguments]. The files that still need it depend on where the command failed. */
+/** Omit `--adopt` from [retryCommand]. The files that still need it depend on where the command failed. */
 fun CliktCommand.echoLoadoutActivation(
     activation: LoadoutActivation,
-    composedContentLength: Int,
-    retryArguments: List<String>,
+    retryCommand: SuggestedCommand,
 ) {
     when (activation) {
-        is LoadoutActivation.Blocked -> echoBlockedActivation(activation, retryArguments)
+        is LoadoutActivation.Blocked -> echoBlockedActivation(activation, retryCommand)
         is LoadoutActivation.Stopped ->
-            echoStoppedActivation(activation, retryArguments, RepositoryModeSelection.Recorded)
+            echoStoppedActivation(activation, retryCommand, RepositoryModeSelection.Recorded)
 
         is LoadoutActivation.Finished -> {
-            echoSettingsWarnings(activation.context)
+            echoSettingsWarnings(activation)
             echoGitIgnoreRulesWarning(activation.ignoreRules, "loadout sync", RepositoryModeSelection.Recorded)
-            echoCompletedActivation(activation, composedContentLength)
+            echoCompletedActivation(activation)
         }
     }
 }
 
 fun CliktCommand.echoBlockedActivation(
     activation: LoadoutActivation.Blocked,
-    retryArguments: List<String>,
+    retryCommand: SuggestedCommand,
 ) {
-    echoSettingsWarnings(activation.context)
+    echoSettingsWarnings(activation)
     echoUnreadableLocalStateWarning(activation.plan.localState)
     val outputFilesSource = activation.context.outputFiles.source
-    val settingsAreReadable = !activation.context.repositorySettings.warnings.reportUnreadableSettings
+    val settingsAreReadable = activation.context.repositorySettings is RepositorySettingsReading.Readable
 
-    if (!settingsAreReadable) echoRepositorySettingsRepair(outputFilesSource, retryArguments)
+    if (!settingsAreReadable) echoRepositorySettingsRepair(outputFilesSource, retryCommand)
     echoConflicts(
         plan = activation.plan,
-        retryArguments = retryArguments,
+        retryCommand = retryCommand,
         suggestsChangingOutputFiles = settingsAreReadable && outputFilesSource !is OutputFilesSource.Fallback,
     )
 }
 
 private fun CliktCommand.echoRepositorySettingsRepair(
     outputFilesSource: OutputFilesSource,
-    retryArguments: List<String>,
+    retryCommand: SuggestedCommand,
 ) {
-    val retryCommand = loadoutCommandLine(retryArguments)
-    val repair = "Fix ${Constants.REPOSITORY_SETTINGS_FILE} and run '$retryCommand'."
+    val repair = "Fix ${Constants.REPOSITORY_SETTINGS_FILE} and run '${retryCommand.commandLine}'."
 
     if (
         outputFilesSource is OutputFilesSource.Fallback &&
@@ -98,23 +98,24 @@ private fun CliktCommand.echoRepositorySettingsRepair(
 
 fun CliktCommand.echoStoppedActivation(
     activation: LoadoutActivation.Stopped,
-    retryArguments: List<String>,
+    retryCommand: SuggestedCommand,
     modeSelection: RepositoryModeSelection,
 ) {
-    val retryCommand = loadoutCommandLine(retryArguments, activation.pathsToAdoptOnRetry.map(OutputFilePath::value))
+    val adoptingCommand =
+        retryCommand.adopting(activation.pathsToAdoptOnRetry.map(OutputFilePath::value)).commandLine
 
-    echoSettingsWarnings(activation.context)
+    echoSettingsWarnings(activation)
     echoUnreadableLocalStateWarning(activation.plan.localState)
     echoIncompleteApplication(
         application = activation.application,
         actions = activation.plan.actions,
-        followUpArguments = followUpArguments(activation.ignoreRules, retryArguments, modeSelection),
+        followUpCommand = followUpCommand(activation.ignoreRules, retryCommand, modeSelection),
     )
-    echoGitIgnoreRulesWarning(activation.ignoreRules, retryCommand, modeSelection)
+    echoGitIgnoreRulesWarning(activation.ignoreRules, adoptingCommand, modeSelection)
     when (activation.layerToRepairBeforeRetry) {
-        SettingsLayer.Repository -> echoRetryCommandAfterRepair(Constants.REPOSITORY_SETTINGS_FILE, retryCommand)
-        SettingsLayer.User -> echoRetryCommandAfterRepair("your user settings", retryCommand)
-        null -> echoRetryCommand(retryCommand)
+        SettingsLayer.Repository -> echoRetryCommandAfterRepair(Constants.REPOSITORY_SETTINGS_FILE, adoptingCommand)
+        SettingsLayer.User -> echoRetryCommandAfterRepair("your user settings", adoptingCommand)
+        null -> echoRetryCommand(adoptingCommand)
     }
 }
 
@@ -130,16 +131,16 @@ private fun CliktCommand.echoRetryCommandAfterRepair(
 }
 
 /** If `init` couldn't save the mode in the exclude file, `sync` won't know which mode to use. Retry `init`. */
-fun followUpArguments(
+fun followUpCommand(
     ignoreRules: ConfigureGitIgnoreRulesResult,
-    retryArguments: List<String>,
+    retryCommand: SuggestedCommand,
     modeSelection: RepositoryModeSelection,
-): List<String> =
+): SuggestedCommand =
     when (modeSelection) {
         is RepositoryModeSelection.Requested ->
-            if (ignoreRules is ConfigureGitIgnoreRulesResult.Failed) retryArguments else SYNC_ARGUMENTS
+            if (ignoreRules is ConfigureGitIgnoreRulesResult.Failed) retryCommand else SYNC_COMMAND
 
-        RepositoryModeSelection.Recorded -> SYNC_ARGUMENTS
+        RepositoryModeSelection.Recorded -> SYNC_COMMAND
     }
 
 fun CliktCommand.echoRetryCommand(command: String) {
@@ -154,14 +155,20 @@ fun ActivationContext.hasSettingsWarnings(group: SettingsWarningGroup): Boolean 
         SettingsWarningGroup.RepositorySpecificUserSettings -> outputFiles.repositorySpecificUserSettingsWarnings
     }.isNotEmpty()
 
+fun CliktCommand.echoSettingsWarnings(activation: LoadoutActivation) {
+    echoSettingsWarnings(activation.context, activation.plan.rendered.guidanceInjection)
+}
+
 fun CliktCommand.echoSettingsWarnings(
     context: ActivationContext,
+    guidanceInjection: GuidanceInjection,
     groups: List<SettingsWarningGroup> = SettingsWarningGroup.entries,
 ) {
     if (SettingsWarningGroup.RepositorySettings in groups) {
         echoRepositorySettingsWarnings(context.repositorySettings.warnings)
     }
-    echoOutputFilesWarnings(context.outputFiles, groups)
+    echoUserSettingsWarnings(context.outputFiles, groups)
+    echoSettingsFallbacks(context.outputFiles.source, guidanceInjection, groups)
 }
 
 // Auto-sync hooks discard stdout, so warnings need to go to stderr.
@@ -178,7 +185,7 @@ fun CliktCommand.echoUnreadableLocalStateWarning(localState: LocalLoadoutStateRe
 
 private fun CliktCommand.echoConflicts(
     plan: OutputPlan.Blocked,
-    retryArguments: List<String>,
+    retryCommand: SuggestedCommand,
     suggestsChangingOutputFiles: Boolean,
 ) {
     val (adoptable, notAdoptable) =
@@ -195,7 +202,7 @@ private fun CliktCommand.echoConflicts(
         } else {
             echo("Once those are resolved, run:", err = true)
         }
-        echo("  ${loadoutCommandLine(retryArguments, pathsToAdopt)}", err = true)
+        echo("  ${retryCommand.adopting(pathsToAdopt).commandLine}", err = true)
     }
     if (adoptable.isNotEmpty()) {
         if (notAdoptable.isNotEmpty()) {
@@ -242,7 +249,7 @@ private fun CliktCommand.echoConflictList(conflicts: List<OutputConflict>) {
 private fun CliktCommand.echoIncompleteApplication(
     application: OutputPlanApplication.Incomplete,
     actions: OutputActions,
-    followUpArguments: List<String>,
+    followUpCommand: SuggestedCommand,
 ) {
     when (application) {
         is OutputPlanApplication.NotStarted ->
@@ -272,8 +279,8 @@ private fun CliktCommand.echoIncompleteApplication(
             echo(application.error.message, err = true)
             echoFilesBeforeFailure("written", application.changes.writtenFiles)
             echoFilesBeforeFailure("removed", application.changes.removedFiles)
-            echoReleases(actions.releases, gitVisibility = emptyMap(), followUpArguments)
-            application.pendingCleanup.forEach { cleanup -> echoPendingCleanup(cleanup, followUpArguments) }
+            echoReleases(actions.releases, gitVisibility = emptyMap(), followUpCommand)
+            application.pendingCleanup.forEach { cleanup -> echoPendingCleanup(cleanup, followUpCommand) }
         }
     }
 }
@@ -292,16 +299,16 @@ private fun CliktCommand.echoFilesBeforeFailure(
     if (paths.isNotEmpty()) echo("Files already $change: ${paths.describe()}", err = true)
 }
 
-/** Pass [followUpArguments] without any `--adopt` options. */
+/** Pass [followUpCommand] without any `--adopt` options. */
 fun CliktCommand.echoCompletedActivation(
     activation: LoadoutActivation.Finished,
-    composedContentLength: Int,
-    followUpArguments: List<String> = SYNC_ARGUMENTS,
+    followUpCommand: SuggestedCommand = SYNC_COMMAND,
 ) {
     val changes = activation.application.changes
     val pendingCleanup = activation.application.pendingCleanup
     val actions = activation.plan.actions
-    val loadoutName = activation.plan.rendered.loadoutName
+    val rendered = activation.plan.rendered
+    val loadoutName = rendered.loadoutName
     val adoptedWithoutWriting =
         actions.adoptions
             .map(RequestedOutputAction.Adopt::path)
@@ -318,10 +325,10 @@ fun CliktCommand.echoCompletedActivation(
         backups = changes.backups,
         loadoutName = loadoutName,
         fragmentsHome = activation.context.repositorySettings.fragmentsHome,
-        followUpArguments = followUpArguments,
+        followUpCommand = followUpCommand,
     )
     if (changes.writtenFiles.isNotEmpty()) {
-        echo("Generated files ($composedContentLength characters):")
+        echo("Generated files (${rendered.describeSize()}):")
         changes.writtenFiles.forEach { path -> echo("  • ${path.value}") }
     }
     if (changes.removedFiles.isNotEmpty()) {
@@ -332,14 +339,20 @@ fun CliktCommand.echoCompletedActivation(
     if (nothingChanged && actions.requested.any { action -> action is RequestedOutputAction.Retain }) {
         echo("Loadout `$loadoutName` is active and up to date. Nothing to do.")
     }
-    echoFilesLeftAlone(actions, followUpArguments)
-    echoReleases(actions.releases, activation.gitVisibility, followUpArguments)
-    pendingCleanup.forEach { cleanup -> echoPendingCleanup(cleanup, followUpArguments) }
+    echoFilesLeftAlone(actions, followUpCommand)
+    echoReleases(actions.releases, activation.gitVisibility, followUpCommand)
+    pendingCleanup.forEach { cleanup -> echoPendingCleanup(cleanup, followUpCommand) }
+}
+
+private fun RenderedOutput.describeSize(): String {
+    val fragments = if (fragmentCount == 1) "1 fragment" else "$fragmentCount fragments"
+
+    return "$fragments, ${content.length} characters per file"
 }
 
 private fun CliktCommand.echoFilesLeftAlone(
     actions: OutputActions,
-    followUpArguments: List<String>,
+    followUpCommand: SuggestedCommand,
 ) {
     val trackedFiles =
         actions.requested.mapNotNull { action ->
@@ -358,17 +371,17 @@ private fun CliktCommand.echoFilesLeftAlone(
         echo("No local output files were generated.")
     }
     actions.requested.filterIsInstance<RequestedOutputAction.LeaveUnmanaged>().forEach { action ->
-        echo(
-            "${action.path.value} already matches, but Loadout does not manage it. " +
-                "To manage it, run: ${loadoutCommandLine(followUpArguments, listOf(action.path.value))}"
-        )
+        val path = action.path.value
+        val command = followUpCommand.adopting(listOf(path)).commandLine
+
+        echo("$path already matches, but Loadout does not manage it. To manage it, run: $command")
     }
 }
 
 private fun CliktCommand.echoReleases(
     releases: List<ReleasingAction>,
     gitVisibility: Map<OutputFilePath, GitVisibility>,
-    followUpArguments: List<String>,
+    followUpCommand: SuggestedCommand,
 ) {
     releases.forEach { release ->
         val path = release.path.value
@@ -383,7 +396,7 @@ private fun CliktCommand.echoReleases(
         if (release is RequestedOutputAction.ReleaseStaleRecord) {
             echo(
                 "It already matches the loadout. To manage it again, run: " +
-                    loadoutCommandLine(followUpArguments, listOf(path)),
+                    followUpCommand.adopting(listOf(path)).commandLine,
                 err = true,
             )
         }
@@ -392,12 +405,11 @@ private fun CliktCommand.echoReleases(
 
 fun CliktCommand.echoPendingCleanup(
     cleanup: PendingCleanup,
-    followUpArguments: List<String> = SYNC_ARGUMENTS,
+    followUpCommand: SuggestedCommand = SYNC_COMMAND,
 ) {
-    val command = loadoutCommandLine(followUpArguments)
-
     echo(
-        "Could not remove ${cleanup.path.value}: ${cleanup.error.message}. Run '$command' to try again.",
+        "Could not remove ${cleanup.path.value}: ${cleanup.error.message}. " +
+            "Run '${followUpCommand.commandLine}' to try again.",
         err = true,
     )
 }
@@ -421,7 +433,7 @@ private fun CliktCommand.echoFragmentAdvice(
     backups: List<CompletedBackup>,
     loadoutName: String,
     fragmentsHome: FragmentsHomeReading,
-    followUpArguments: List<String>,
+    followUpCommand: SuggestedCommand,
 ) {
     val outputFileBackups = backups.filterIsInstance<CompletedBackup.OutputFile>()
 
@@ -438,7 +450,7 @@ private fun CliktCommand.echoFragmentAdvice(
     if (fragmentMoves.isNotEmpty()) {
         when (fragmentsHome) {
             is FragmentsHomeReading.Known ->
-                echoMoveIntoFragmentsCommands(fragmentMoves, loadoutName, followUpArguments)
+                echoMoveIntoFragmentsCommands(fragmentMoves, loadoutName, followUpCommand)
 
             FragmentsHomeReading.Unknown -> echoMoveIntoFragmentsAfterRepair(fragmentMoves)
         }
@@ -470,7 +482,7 @@ private fun CompletedBackup.OutputFile.describe(): String {
 private fun CliktCommand.echoMoveIntoFragmentsCommands(
     fragmentMoves: List<FragmentMove>,
     loadoutName: String,
-    followUpArguments: List<String>,
+    followUpCommand: SuggestedCommand,
 ) {
     val fragmentsDirectories = fragmentMoves.map { move -> move.fragmentPath.substringBeforeLast('/') }.distinct()
 
@@ -479,11 +491,18 @@ private fun CliktCommand.echoMoveIntoFragmentsCommands(
     } else {
         echo("To keep their guidance, move them into fragments and link them:", err = true)
     }
-    echo("  mkdir -p ${fragmentsDirectories.joinToString(" ")}", err = true)
-    fragmentMoves.forEach { move -> echo("  mv ${move.backupPath} ${move.fragmentPath}", err = true) }
-    fragmentMoves.forEach { move -> echo("  loadout fragment link ${move.fragmentPath} --to $loadoutName", err = true) }
-    echo("  ${loadoutCommandLine(followUpArguments)}", err = true)
+    echo("  mkdir -p ${fragmentsDirectories.describeOperands()}", err = true)
+    fragmentMoves.forEach { move ->
+        echo("  mv ${listOf(move.backupPath, move.fragmentPath).describeOperands()}", err = true)
+    }
+    fragmentMoves.forEach { move ->
+        echo("  ${linkFragmentCommand(SuggestedValue.Literal(move.fragmentPath), loadoutName).commandLine}", err = true)
+    }
+    echo("  ${followUpCommand.commandLine}", err = true)
 }
+
+private fun List<String>.describeOperands(): String =
+    (if (any { path -> path.startsWith('-') }) listOf("--") + this else this).joinToString(" ")
 
 private fun OutputBackupFailure.describe(): String =
     when (this) {

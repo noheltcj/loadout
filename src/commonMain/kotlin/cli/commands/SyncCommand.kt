@@ -1,9 +1,12 @@
 package cli.commands
 
+import cli.commands.extension.SuggestedCommand
 import cli.commands.extension.adoptOption
 import cli.commands.extension.echoLoadoutActivation
+import cli.commands.extension.echoLoadoutOutputPreview
 import cli.commands.extension.echoRepositorySettingsWarnings
 import cli.commands.extension.isComplete
+import cli.commands.extension.operand
 import cli.commands.extension.requireNoAdoptions
 import cli.echoError
 import com.github.ajalt.clikt.core.CliktCommand
@@ -49,16 +52,12 @@ class SyncCommand(
                         throw ProgramResult(1)
                     }
 
-                    is SyncLoadoutResult.PrintedToStandardOutput -> {
-                        echoRepositorySettingsWarnings(syncResult.repositorySettingsWarnings)
-                        echo(syncResult.composedOutput.content)
-                    }
+                    is SyncLoadoutResult.PrintedToStandardOutput -> echoLoadoutOutputPreview(syncResult.preview)
 
                     is SyncLoadoutResult.Activated -> {
                         echoLoadoutActivation(
                             activation = syncResult.activation,
-                            composedContentLength = syncResult.composedOutput.content.length,
-                            retryArguments = retryArguments(syncResult.activation),
+                            retryCommand = retryCommand(syncResult.activation),
                         )
                         if (!syncResult.activation.isComplete) throw ProgramResult(1)
                     }
@@ -84,8 +83,12 @@ class SyncCommand(
     }
 
     /** Retry with the loadout `--auto` chose. The active loadout may differ or be unset. */
-    private fun retryArguments(activation: LoadoutActivation): List<String> =
-        if (autoSync) listOf("use", activation.plan.rendered.loadoutName) else listOf(COMMAND_NAME)
+    private fun retryCommand(activation: LoadoutActivation): SuggestedCommand =
+        if (autoSync) {
+            SuggestedCommand("use", operand(activation.plan.rendered.loadoutName))
+        } else {
+            SuggestedCommand(COMMAND_NAME)
+        }
 
     companion object {
         private const val COMMAND_NAME = "sync"

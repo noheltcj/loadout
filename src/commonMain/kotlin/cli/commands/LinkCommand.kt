@@ -13,7 +13,7 @@ import domain.usecase.LinkFragmentToLoadoutUseCase
 class LinkCommand(
     private val linkFragmentToLoadout: LinkFragmentToLoadoutUseCase,
 ) : CliktCommand(
-    name = "link",
+    name = COMMAND_NAME,
 ) {
     override fun help(context: Context): String = "Link a fragment into a loadout"
 
@@ -46,5 +46,9 @@ class LinkCommand(
                 throw ProgramResult(1)
             },
         )
+    }
+
+    companion object {
+        const val COMMAND_NAME = "link"
     }
 }

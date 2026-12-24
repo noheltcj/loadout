@@ -23,6 +23,7 @@ import domain.repository.EnvironmentRepository
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
 import domain.repository.LocalLoadoutStateRepository
+import domain.settings.ResolveEffectiveSettingsUseCase
 import domain.usecase.ActivateComposedLoadoutUseCase
 import domain.usecase.ApplyOutputPlanUseCase
 import domain.usecase.BackUpOutputFilesUseCase
@@ -35,7 +36,6 @@ import domain.usecase.CopyFragmentUseCase
 import domain.usecase.CreateLoadoutUseCase
 import domain.usecase.FindLinkedFragmentSourcesUseCase
 import domain.usecase.GetLoadoutUseCase
-import domain.usecase.GetRepairableRepositorySettingsUseCase
 import domain.usecase.GetRepositorySettingsUseCase
 import domain.usecase.GetTargetLoadoutForSyncUseCase
 import domain.usecase.GetUserSettingsUseCase
@@ -46,8 +46,11 @@ import domain.usecase.LinkFragmentToLoadoutUseCase
 import domain.usecase.ListLoadoutsUseCase
 import domain.usecase.PlanOutputChangesUseCase
 import domain.usecase.PrepareLoadoutActivationUseCase
+import domain.usecase.PreviewLoadoutOutputUseCase
 import domain.usecase.ReadCurrentLoadoutStatusUseCase
 import domain.usecase.RemoveLoadoutUseCase
+import domain.usecase.RenderLoadoutOutputUseCase
+import domain.usecase.ResolveActivationContextUseCase
 import domain.usecase.ResolveOutputFilesUseCase
 import domain.usecase.SetUpGitHooksUseCase
 import domain.usecase.SyncLoadoutUseCase
@@ -138,16 +141,29 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
             repositorySettingsRepository = repositorySettingsRepository,
             loadoutFileLocations = loadoutFileLocations,
         )
-    val getRepairableRepositorySettings =
-        GetRepairableRepositorySettingsUseCase(
+    val resolveEffectiveSettings =
+        ResolveEffectiveSettingsUseCase(
             repositorySettingsRepository = repositorySettingsRepository,
+            userSettingsRepository = userSettingsRepository,
             loadoutFileLocations = loadoutFileLocations,
         )
     val resolveOutputFiles =
         ResolveOutputFilesUseCase(
-            userSettingsRepository = userSettingsRepository,
             localLoadoutStateRepository = localLoadoutStateRepository,
             loadoutFileLocations = loadoutFileLocations,
+        )
+    val renderLoadoutOutput =
+        RenderLoadoutOutputUseCase(
+            fileDigestRepository = fileDigestRepository,
+        )
+    val previewLoadoutOutput =
+        PreviewLoadoutOutputUseCase(
+            renderLoadoutOutput = renderLoadoutOutput,
+            loadoutFileLocations = loadoutFileLocations,
+        )
+    val resolveActivationContext =
+        ResolveActivationContextUseCase(
+            resolveOutputFiles = resolveOutputFiles,
         )
     val getUserSettings =
         GetUserSettingsUseCase(
@@ -191,14 +207,14 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
     val planOutputChanges =
         PlanOutputChangesUseCase(
             fileQueryRepository = fileQueryRepository,
-            fileDigestRepository = fileDigestRepository,
             gitIndexRepository = gitIndexRepository,
             findLinkedFragmentSources = findLinkedFragmentSources,
             inspectOutputPath = inspectOutputPath,
         )
     val prepareLoadoutActivation =
         PrepareLoadoutActivationUseCase(
-            resolveOutputFiles = resolveOutputFiles,
+            renderLoadoutOutput = renderLoadoutOutput,
+            resolveActivationContext = resolveActivationContext,
             localLoadoutStateRepository = localLoadoutStateRepository,
             planOutputChanges = planOutputChanges,
         )
@@ -256,7 +272,8 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
         UseLoadoutUseCase(
             getLoadout = getLoadout,
             composeLoadout = composeLoadout,
-            getRepositorySettings = getRepairableRepositorySettings,
+            resolveEffectiveSettings = resolveEffectiveSettings,
+            previewLoadoutOutput = previewLoadoutOutput,
             activateComposedLoadout = activateComposedLoadout
         )
     val getTargetLoadoutForSync =
@@ -266,30 +283,30 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
         )
     val syncLoadout =
         SyncLoadoutUseCase(
-            getRepositorySettings = getRepairableRepositorySettings,
+            resolveEffectiveSettings = resolveEffectiveSettings,
             getTargetLoadoutForSync = getTargetLoadoutForSync,
             composeLoadout = composeLoadout,
+            previewLoadoutOutput = previewLoadoutOutput,
             activateComposedLoadout = activateComposedLoadout
         )
     val readCurrentLoadoutStatus =
         ReadCurrentLoadoutStatusUseCase(
             localLoadoutStateRepository = localLoadoutStateRepository,
             getLoadout = getLoadout,
-            composeLoadout = composeLoadout
+            composeLoadout = composeLoadout,
+            renderLoadoutOutput = renderLoadoutOutput,
         )
     val checkLoadoutSync =
         CheckLoadoutSyncUseCase(
             localLoadoutStateRepository = localLoadoutStateRepository,
             getLoadout = getLoadout,
             composeLoadout = composeLoadout,
-            getRepositorySettings = getRepairableRepositorySettings,
             prepareLoadoutActivation = prepareLoadoutActivation,
         )
     val updateRepositorySettings =
         UpdateRepositorySettingsUseCase(
             repositorySettingsRepository = repositorySettingsRepository,
             getLoadout = getLoadout,
-            getRepairableRepositorySettings = getRepairableRepositorySettings,
             findLinkedFragmentSources = findLinkedFragmentSources,
             loadoutFileLocations = loadoutFileLocations,
         )
@@ -317,8 +334,8 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
             composeLoadout = composeLoadout,
             prepareLoadoutActivation = prepareLoadoutActivation,
             completeLoadoutActivation = completeLoadoutActivation,
-            resolveOutputFiles = resolveOutputFiles,
-            getRepositorySettings = getRepairableRepositorySettings,
+            resolveActivationContext = resolveActivationContext,
+            resolveEffectiveSettings = resolveEffectiveSettings,
             updateRepositorySettings = updateRepositorySettings,
             setUpGitHooks = setUpGitHooks,
             configureGitIgnoreRules = configureGitIgnoreRules,
@@ -341,7 +358,7 @@ fun <T> withApplicationScope(scopedBlock: ApplicationScope.() -> T): T {
                 initializeLoadoutProject = initializeLoadoutProject,
                 readCurrentLoadoutStatus = readCurrentLoadoutStatus,
                 checkLoadoutSync = checkLoadoutSync,
-                getRepairableRepositorySettings = getRepairableRepositorySettings,
+                resolveEffectiveSettings = resolveEffectiveSettings,
                 updateRepositorySettings = updateRepositorySettings,
                 ignoreFragmentsHomes = ignoreFragmentsHomes,
                 resolveOutputFiles = resolveOutputFiles,
@@ -370,7 +387,7 @@ data class ApplicationScope(
     val initializeLoadoutProject: InitializeLoadoutProjectUseCase,
     val readCurrentLoadoutStatus: ReadCurrentLoadoutStatusUseCase,
     val checkLoadoutSync: CheckLoadoutSyncUseCase,
-    val getRepairableRepositorySettings: GetRepairableRepositorySettingsUseCase,
+    val resolveEffectiveSettings: ResolveEffectiveSettingsUseCase,
     val updateRepositorySettings: UpdateRepositorySettingsUseCase,
     val ignoreFragmentsHomes: IgnoreFragmentsHomesUseCase,
     val resolveOutputFiles: ResolveOutputFilesUseCase,

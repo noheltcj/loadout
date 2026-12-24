@@ -8,11 +8,12 @@ import domain.policy.OUTPUT_FILES_FIELD
 import domain.policy.RepositorySettingsRepair
 import domain.policy.RepositorySettingsRepairWarning
 import domain.policy.repairRepositorySettings
-import domain.policy.reportUnreadableSettings
 import domain.policy.validateFragmentSourceHost
 import domain.policy.validateOutputFilePaths
 import domain.policy.validateRepositorySettings
 import domain.repository.RepositorySettingsRepository
+import domain.settings.RepositorySettingsReading
+import domain.settings.readableSettings
 
 sealed interface RepositorySettingsUpdateInput {
     data class DefaultLoadout(val name: String?) : RepositorySettingsUpdateInput
@@ -28,54 +29,73 @@ sealed interface RepositorySettingsUpdateInput {
     data class OutputFiles(val outputFiles: List<String>) : RepositorySettingsUpdateInput
 
     data object UnsetOutputFiles : RepositorySettingsUpdateInput
+
+    data class InjectGuidance(val isEnabled: Boolean) : RepositorySettingsUpdateInput
 }
 
 class UpdateRepositorySettingsUseCase(
     private val repositorySettingsRepository: RepositorySettingsRepository,
     private val getLoadout: GetLoadoutUseCase,
-    private val getRepairableRepositorySettings: GetRepairableRepositorySettingsUseCase,
     private val findLinkedFragmentSources: FindLinkedFragmentSourcesUseCase,
     private val loadoutFileLocations: LoadoutFileLocations,
 ) {
-    operator fun invoke(input: RepositorySettingsUpdateInput): Result<RepositorySettingsRepair, LoadoutError> =
-        getRepairableRepositorySettings().flatMap { repair -> repairForUpdate(repair, input) }.flatMap { repair ->
-            val currentSettings = repair.settings
-            when (input) {
-                is RepositorySettingsUpdateInput.DefaultLoadout -> updateDefaultLoadout(currentSettings, input.name)
-                is RepositorySettingsUpdateInput.FragmentsHome -> save(currentSettings.copy(fragmentsHome = input.path))
-                is RepositorySettingsUpdateInput.TrustFragmentSourceHost ->
-                    trustFragmentSourceHost(currentSettings, input.host)
-                is RepositorySettingsUpdateInput.UntrustFragmentSourceHost ->
-                    untrustFragmentSourceHost(currentSettings, input.host)
-                is RepositorySettingsUpdateInput.MaximumFragmentCopyBytes ->
-                    updateMaximumFragmentCopyBytes(currentSettings, input.bytes)
-                is RepositorySettingsUpdateInput.OutputFiles ->
-                    updateOutputFiles(currentSettings, input.outputFiles)
-                RepositorySettingsUpdateInput.UnsetOutputFiles -> save(currentSettings.copy(outputFiles = null))
-            }.map { updatedSettings ->
-                RepositorySettingsRepair(
-                    settings = updatedSettings,
-                    warnings =
-                    repair.warnings
-                        .filterNot(input::replacesValueOf)
-                        .map(RepositorySettingsRepairWarning::afterSave),
+    operator fun invoke(
+        savedSettings: RepositorySettingsReading,
+        input: RepositorySettingsUpdateInput,
+    ): Result<RepositorySettingsReading.Readable, LoadoutError> =
+        recheckForUpdate(savedSettings, input).flatMap { reading ->
+            applyUpdate(reading.readableSettings ?: RepositorySettings(), input).map { updatedSettings ->
+                RepositorySettingsReading.Readable(
+                    RepositorySettingsRepair(
+                        configuredSettings = updatedSettings,
+                        settings = updatedSettings,
+                        warnings =
+                        reading.warnings
+                            .filterNot(input::replacesValueOf)
+                            .map(RepositorySettingsRepairWarning::afterSave),
+                    )
                 )
             }
         }
 
     /** Recheck paths against the new directory. The fallback directory may have excluded valid output files. */
-    private fun repairForUpdate(
-        currentRepair: RepositorySettingsRepair,
+    private fun recheckForUpdate(
+        savedSettings: RepositorySettingsReading,
         input: RepositorySettingsUpdateInput,
-    ): Result<RepositorySettingsRepair, LoadoutError> =
-        if (input is RepositorySettingsUpdateInput.FragmentsHome && !currentRepair.warnings.reportUnreadableSettings) {
-            validateRepositorySettings(currentRepair.settings.copy(fragmentsHome = input.path), loadoutFileLocations)
-                .flatMap { repositorySettingsRepository.loadRepositorySettings() }
-                .map { savedSettings ->
-                    repairRepositorySettings(savedSettings.copy(fragmentsHome = input.path), loadoutFileLocations)
-                }
+    ): Result<RepositorySettingsReading, LoadoutError> =
+        if (
+            input is RepositorySettingsUpdateInput.FragmentsHome &&
+            savedSettings is RepositorySettingsReading.Readable
+        ) {
+            val (configuredSettings, repairedSettings) = savedSettings.repair
+
+            validateRepositorySettings(repairedSettings.copy(fragmentsHome = input.path), loadoutFileLocations).map {
+                RepositorySettingsReading.Readable(
+                    repairRepositorySettings(configuredSettings.copy(fragmentsHome = input.path), loadoutFileLocations)
+                )
+            }
         } else {
-            Result.Success(currentRepair)
+            Result.Success(savedSettings)
+        }
+
+    private fun applyUpdate(
+        currentSettings: RepositorySettings,
+        input: RepositorySettingsUpdateInput,
+    ): Result<RepositorySettings, LoadoutError> =
+        when (input) {
+            is RepositorySettingsUpdateInput.DefaultLoadout -> updateDefaultLoadout(currentSettings, input.name)
+            is RepositorySettingsUpdateInput.FragmentsHome -> save(currentSettings.copy(fragmentsHome = input.path))
+            is RepositorySettingsUpdateInput.TrustFragmentSourceHost ->
+                trustFragmentSourceHost(currentSettings, input.host)
+            is RepositorySettingsUpdateInput.UntrustFragmentSourceHost ->
+                untrustFragmentSourceHost(currentSettings, input.host)
+            is RepositorySettingsUpdateInput.MaximumFragmentCopyBytes ->
+                updateMaximumFragmentCopyBytes(currentSettings, input.bytes)
+            is RepositorySettingsUpdateInput.OutputFiles ->
+                updateOutputFiles(currentSettings, input.outputFiles)
+            RepositorySettingsUpdateInput.UnsetOutputFiles -> save(currentSettings.copy(outputFiles = null))
+            is RepositorySettingsUpdateInput.InjectGuidance ->
+                save(currentSettings.copy(injectGuidance = input.isEnabled))
         }
 
     private fun updateDefaultLoadout(
@@ -164,10 +184,11 @@ private fun RepositorySettingsUpdateInput.replacesValueOf(warning: RepositorySet
         is RepositorySettingsUpdateInput.FragmentsHome,
         is RepositorySettingsUpdateInput.TrustFragmentSourceHost,
         is RepositorySettingsUpdateInput.UntrustFragmentSourceHost,
+        is RepositorySettingsUpdateInput.InjectGuidance,
         -> false
     }
 
-private fun RepositorySettingsRepairWarning.afterSave(): RepositorySettingsRepairWarning =
+private fun RepositorySettingsRepairWarning.afterSave(): RepositorySettingsRepairWarning.OfReadableSettings =
     when (this) {
         is RepositorySettingsRepairWarning.UnreadableSettingsIgnored ->
             RepositorySettingsRepairWarning.UnreadableSettingsReplaced(error)
@@ -187,11 +208,10 @@ private fun RepositorySettingsRepairWarning.afterSave(): RepositorySettingsRepai
         is RepositorySettingsRepairWarning.InvalidOutputFileIgnored ->
             RepositorySettingsRepairWarning.InvalidOutputFileRemoved(invalidOutputFile, error)
 
-        is RepositorySettingsRepairWarning.UnreadableSettingsReplaced,
-        is RepositorySettingsRepairWarning.InvalidFragmentsHomeReplaced,
-        is RepositorySettingsRepairWarning.InvalidTrustedHostRemoved,
-        is RepositorySettingsRepairWarning.InvalidCopyLimitReplaced,
-        RepositorySettingsRepairWarning.EmptyOutputFileListRemoved,
-        is RepositorySettingsRepairWarning.InvalidOutputFileRemoved,
-        -> this
+        is RepositorySettingsRepairWarning.UnreadableSettingsReplaced -> this
+        is RepositorySettingsRepairWarning.InvalidFragmentsHomeReplaced -> this
+        is RepositorySettingsRepairWarning.InvalidTrustedHostRemoved -> this
+        is RepositorySettingsRepairWarning.InvalidCopyLimitReplaced -> this
+        is RepositorySettingsRepairWarning.EmptyOutputFileListRemoved -> this
+        is RepositorySettingsRepairWarning.InvalidOutputFileRemoved -> this
     }

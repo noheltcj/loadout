@@ -10,6 +10,7 @@ import e2e.support.ScenarioSeed
 import e2e.support.action
 import e2e.support.agentsFilePath
 import e2e.support.andThen
+import e2e.support.bodyAfterGuidance
 import e2e.support.claudeFilePath
 import e2e.support.firstFragmentContent
 import e2e.support.freshClonePath
@@ -42,9 +43,9 @@ import e2e.support.shouldBeVisibleToGitStatus
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExecutableWorkspaceFile
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveGitLocalConfig
 import e2e.support.shouldHaveNoHookLaunchers
@@ -55,7 +56,6 @@ import e2e.support.shouldHaveRepositoryDefaultLoadoutName
 import e2e.support.shouldListLocalGitHook
 import e2e.support.shouldListNoLoadoutGitHook
 import e2e.support.shouldNotHaveGeneratedFiles
-import e2e.support.stripGeneratedMetadata
 import e2e.support.unreadableLocalState
 import e2e.support.unreadableRepositorySettings
 import io.kotest.matchers.collections.shouldContainExactly
@@ -167,7 +167,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it generates the output files from the existing loadout") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it names the loadout it used") {
@@ -357,7 +357,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                         val execution by memoizedAction("init", "--adopt", claudeFilePath, seed = initWasBlocked)
 
                         then("it replaces CLAUDE.md with the guidance of the existing loadout") {
-                            execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                            execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                         }
 
                         then("it exits with result 0") {
@@ -435,7 +435,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it keeps the guidance of the active loadout in the output files") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
                 }
 
@@ -1169,7 +1169,7 @@ class InitE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it generates the output files from the repository default loadout") {
-                    stripGeneratedMetadata(
+                    bodyAfterGuidance(
                         execution.scenario
                             .readGeneratedFileFromDirectory(execution.scenario.freshClonePath(), claudeFilePath)
                             .orEmpty()
