@@ -151,8 +151,9 @@ loadout sync
 # Back up an existing output file and let Loadout replace it
 loadout sync --adopt CLAUDE.md
 
-# Preview output without writing files
+# Print the exact file that Loadout would write
 loadout use <name> --std-out
+loadout sync --std-out
 
 # Delete a loadout
 loadout remove <name>
@@ -177,6 +178,10 @@ loadout config --unset-output-files
 loadout config --user
 loadout config --user --output-files CLAUDE.md
 loadout config --user --unset-output-files
+
+# Leave Loadout's usage guidance out of the generated files
+loadout config --inject-guidance off
+loadout config --user --inject-guidance off
 ```
 
 ---
@@ -259,15 +264,42 @@ When you remove a path from the list, the next sync deletes the generated file i
 it, Loadout keeps your copy, stops managing it, and tells you whether Git still ignores it. Until you sync,
 `loadout` and most other commands show which files will be added or removed.
 
+### Injected Guidance
+
+Every generated file starts with a short note for your agent. It says which files to edit and how to link and sync
+them, so the agent doesn't edit the generated file.
+
+```markdown
+Loadout generates this file. Edit the source fragment in `fragments/`. Link new fragments with `loadout fragment link <path> --to default`. Run `loadout sync` after edits. Skip rereading instructions you already have.
+```
+
+The note names your active loadout and your fragments directory. It isn't a fragment, so it doesn't appear in your
+loadouts or the fragment count. The character counts that Loadout reports cover the whole file, including the note.
+
+Turn the note off for everyone in the repository, or for yourself in every repository. If either setting is off,
+Loadout leaves the note out. Run `loadout config` to see which setting applies.
+
+If Loadout can't read a settings file, it can't tell whether you turned the note off. It leaves the note out and warns
+you until you fix the file.
+
+```bash
+loadout config --inject-guidance off
+loadout config --user --inject-guidance off
+```
+
+To use your own wording, turn the note off and link a fragment that says what you want.
+
+A new release of Loadout can change the note. Your output files are then out of date until the next sync.
+
 ### Settings Files
 
 Use `loadout config` to change repository settings in `.loadout.json`. These include the default loadout, output
-files, the directory for copied fragments (the *fragments home*), trusted hosts, and the copy size limit.
-In shared mode, commit this file so your team gets the same settings.
+files, [injected guidance](#injected-guidance), the directory for copied fragments (the *fragments home*), trusted
+hosts, and the copy size limit. In shared mode, commit this file so your team gets the same settings.
 
-Use `loadout config --user` to choose your own output files. It works even outside a repository. Loadout saves
-your preferences in `${XDG_CONFIG_HOME:-$HOME/.config}/loadout/config.json` on macOS and Linux, or
-`%APPDATA%\loadout\config.json` on Windows.
+Use `loadout config --user` to choose your own output files or turn off injected guidance. It works even outside a
+repository. Loadout saves your preferences in `${XDG_CONFIG_HOME:-$HOME/.config}/loadout/config.json` on macOS and
+Linux, or `%APPDATA%\loadout\config.json` on Windows.
 
 Loadout keeps track of the active loadout and the files it manages in `.loadout.local.json`. Don't edit or commit it.
 
@@ -278,7 +310,7 @@ If Loadout can't tell which output files to use, it warns you and keeps managing
   type. Fix the file by hand. Saving a change with `loadout config` replaces the unreadable file and loses the
   other settings.
 - If the warning names an invalid value, fix it by hand or with the matching `loadout config` option. Saving a
-  change also removes any other invalid values.
+  repository setting also removes any other invalid values. `loadout config --user --inject-guidance` keeps them.
 
 A path in your personal list might fall inside the fragments directory in one repository. Loadout warns you and
 skips that path there. If that leaves your list empty, it falls back to the repository's list.

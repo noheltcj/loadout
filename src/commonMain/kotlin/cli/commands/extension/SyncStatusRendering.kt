@@ -8,13 +8,17 @@ import domain.entity.OutputPlan
 import domain.entity.PendingCleanup
 import domain.entity.RequestedOutputAction
 import domain.policy.OutputFilePath
+import domain.policy.SettingsLayer
 
-fun CliktCommand.echoNextSyncWarnings(plan: OutputPlan) {
+fun CliktCommand.echoNextSyncWarnings(
+    plan: OutputPlan,
+    unreadableSettingsLayers: List<SettingsLayer>,
+) {
     val actions = plan.actionsForNextSync
-    val fragmentsChanged = actions.requested.any { action -> action is RequestedOutputAction.Replace }
+    val outputChanged = actions.requested.any { action -> action is RequestedOutputAction.Replace }
     val warnings =
         listOfNotNull(
-            "Fragments in the active loadout have changed since the last sync.".takeIf { fragmentsChanged },
+            "The active loadout's output has changed since the last sync.".takeIf { outputChanged },
             actions.describeOutputFilesChange(),
         ) + actions.describeMissingFiles() + plan.describeConflicts() + actions.describeReleases()
     val deferredRemovals = actions.dropped.filterIsInstance<DroppedOutputAction.DeferRemoval>()
@@ -24,10 +28,17 @@ fun CliktCommand.echoNextSyncWarnings(plan: OutputPlan) {
     warnings.forEach { warning -> echo("Warning: $warning", err = true) }
     deferredRemovals.forEach { action -> echoPendingCleanup(PendingCleanup(action.path, action.error)) }
 
+    val syncCommand =
+        if (unreadableSettingsLayers.isEmpty()) {
+            "Run 'loadout sync'"
+        } else {
+            "Fix ${unreadableSettingsLayers.describe()}, then run 'loadout sync'"
+        }
+
     when {
-        plan is OutputPlan.Blocked -> echo("Run 'loadout sync' to see how to resolve this.", err = true)
-        fragmentsChanged -> echo("Run 'loadout sync' and restart your agent.", err = true)
-        warnings.isNotEmpty() -> echo("Run 'loadout sync' to apply.", err = true)
+        plan is OutputPlan.Blocked -> echo("$syncCommand to see how to resolve this.", err = true)
+        outputChanged -> echo("$syncCommand and restart your agent.", err = true)
+        warnings.isNotEmpty() -> echo("$syncCommand to apply.", err = true)
     }
 }
 

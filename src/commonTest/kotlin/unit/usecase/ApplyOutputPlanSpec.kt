@@ -28,6 +28,7 @@ import domain.entity.UserConfigDirectory
 import domain.entity.error.LoadoutError
 import domain.entity.managedOutputs
 import domain.entity.packaging.Result
+import domain.guidance.GuidanceInjection
 import domain.policy.OutputFilePath
 import domain.policy.formatBackupTimestamp
 import domain.repository.EnvironmentRepository
@@ -99,7 +100,13 @@ private class RecordedOutputs {
         dropped: List<DroppedOutputAction>,
     ): OutputPlan.Ready =
         OutputPlan.Ready(
-            rendered = RenderedOutput(SELECTED_LOADOUT_NAME, GENERATED_CONTENT, generatedDigest),
+            rendered = RenderedOutput(
+                SELECTED_LOADOUT_NAME,
+                fragmentCount = 1,
+                content = GENERATED_CONTENT,
+                digest = generatedDigest,
+                guidanceInjection = GuidanceInjection.Enabled
+            ),
             localState = readState(),
             actions = OutputActions(requested, dropped),
         )
@@ -510,7 +517,13 @@ class ApplyOutputPlanSpec : BehaviorSpec({
         val outputs = RecordedOutputs()
         val plan =
             OutputPlan.Ready(
-                rendered = RenderedOutput(PREVIOUS_LOADOUT_NAME, PREVIOUS_CONTENT, outputs.previousDigest),
+                rendered = RenderedOutput(
+                    PREVIOUS_LOADOUT_NAME,
+                    fragmentCount = 1,
+                    content = PREVIOUS_CONTENT,
+                    digest = outputs.previousDigest,
+                    guidanceInjection = GuidanceInjection.Enabled
+                ),
                 localState = outputs.readState(),
                 actions =
                 OutputActions(
@@ -882,7 +895,13 @@ class ApplyOutputPlanSpec : BehaviorSpec({
 
     Given("a plan that changes neither the output files nor the local state") {
         val outputs = RecordedOutputs()
-        val rendered = RenderedOutput(PREVIOUS_LOADOUT_NAME, PREVIOUS_CONTENT, outputs.previousDigest)
+        val rendered = RenderedOutput(
+            PREVIOUS_LOADOUT_NAME,
+            fragmentCount = 1,
+            content = PREVIOUS_CONTENT,
+            digest = outputs.previousDigest,
+            guidanceInjection = GuidanceInjection.Enabled
+        )
         val plan =
             OutputPlan.Ready(
                 rendered = rendered,

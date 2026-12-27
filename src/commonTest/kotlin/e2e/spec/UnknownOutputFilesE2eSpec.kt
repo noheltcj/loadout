@@ -11,6 +11,7 @@ import e2e.support.agentsFilePath
 import e2e.support.andThen
 import e2e.support.claudeFilePath
 import e2e.support.firstFragmentContent
+import e2e.support.generatedFile
 import e2e.support.givenActivationCouldNotWrite
 import e2e.support.givenConflictBlocked
 import e2e.support.givenCurrentLoadoutWasSynced
@@ -43,15 +44,18 @@ import e2e.support.requireWorkspaceFile
 import e2e.support.shouldBeHiddenFromGitStatus
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveNoUnexpectedStderr
 import e2e.support.shouldNotHaveGeneratedFiles
+import e2e.support.shouldNotHaveStaleWarning
+import e2e.support.staleWarningLine
 import e2e.support.unreadableRepositorySettings
+import e2e.support.usageGuidance
+import io.kotest.core.spec.style.scopes.BehaviorSpecGivenContainerScope
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldEndWith
@@ -67,12 +71,19 @@ private const val CLOSING_ADVICE_WITHOUT_CONFIG =
     "  loadout sync --adopt NOTES.md\nPut lasting guidance in a fragment.\n"
 private const val INVALID_OUTPUT_FILE_WARNING =
     "Warning: Invalid output file '$INVALID_OUTPUT_FILE' in .loadout.json was ignored: "
+private const val OUTPUT_FILES_CHANGE_WARNING = "Your output files are out of date"
 private const val UNREADABLE_SETTINGS_WARNING =
     "Warning: Could not read .loadout.json, so Loadout ignored it. "
 private const val KEEPS_FILES_UNTIL_REPOSITORY_REPAIR =
     "Until .loadout.json is fixed, Loadout will keep managing the same output files.\n"
 private const val KEEPS_FILES_UNTIL_USER_REPAIR =
     "Until your user settings are fixed, Loadout will keep managing the same output files.\n"
+private const val OMITS_GUIDANCE_UNTIL_REPOSITORY_REPAIR =
+    "Until .loadout.json is fixed, Loadout will keep managing the same output files and " +
+        "leave the injected guidance out of generated files.\n"
+private const val OMITS_GUIDANCE_UNTIL_USER_REPAIR =
+    "Until your user settings are fixed, Loadout will keep managing the same output files and " +
+        "leave the injected guidance out of generated files.\n"
 private const val ADOPT_AFTER_REPOSITORY_REPAIR =
     "Fix .loadout.json so Loadout can check which files you can adopt.\n"
 private const val ADOPT_AFTER_USER_REPAIR =
@@ -110,6 +121,16 @@ private fun E2eScenario.readManagedOutputsSnapshot() =
         excludeFile = readGitExcludeFile(),
     )
 
+private fun E2eScenario.shouldHaveWrittenBothFiles(content: String) {
+    listOf(NOTES_FILE_PATH, GUIDE_FILE_PATH).associateWith(::readWorkspaceFile) shouldBe
+        mapOf(NOTES_FILE_PATH to content, GUIDE_FILE_PATH to content)
+}
+
+private fun E2eScenario.shouldHaveRecordedBothFiles() {
+    readLocalLoadoutState().managedOutputs.mapKeys { (path, _) -> path.value } shouldBe
+        listOf(NOTES_FILE_PATH, GUIDE_FILE_PATH).associateWith(::digestWorkspaceFile)
+}
+
 private fun E2eScenario.givenRepositorySettingsWereRepaired(vararg outputFiles: String) {
     writeRepositorySettings(RepositorySettings(defaultLoadoutName = "default", outputFiles = outputFiles.toList()))
 }
@@ -128,24 +149,24 @@ private val repositoryModes =
         ),
     )
 
-private val unknownLists =
+private val fileWithGuidance = generatedFile(usageGuidance(), fragmentCount = 0)
+private val fileWithoutGuidance = generatedFile(fragmentCount = 0)
+
+private val listWithInvalidEntry =
+    UnknownListCase("the repository settings then listed NOTES.txt instead of NOTES.md") {
+        givenRepositorySettingsListOutputFiles(INVALID_OUTPUT_FILE, GUIDE_FILE_PATH)
+    }
+
+private val unreadableLists =
     listOf(
         UnknownListCase("the repository settings became unreadable") { givenRepositorySettingsAreUnreadable() },
-        UnknownListCase("the repository settings then listed NOTES.txt instead of NOTES.md") {
-            givenRepositorySettingsListOutputFiles(INVALID_OUTPUT_FILE, GUIDE_FILE_PATH)
-        },
         UnknownListCase("the repository settings became a link to a missing file") {
             givenRepositorySettingsLinkTo(MISSING_FILE_PATH)
         },
     )
 
-private val unknownUserLists =
+private val invalidUserLists =
     listOf(
-        UnknownUserListCase(
-            description = "the user settings became unreadable",
-            seed = { givenUserSettingsFileIsUnreadable() },
-            reportedOutputFiles = "unknown",
-        ),
         UnknownUserListCase(
             description = "the user settings then listed NOTES.txt instead of NOTES.md",
             seed = { writeUserSettingsFile("""{"outputFiles":["$INVALID_OUTPUT_FILE","$GUIDE_FILE_PATH"]}""") },
@@ -156,27 +177,18 @@ private val unknownUserLists =
             seed = { writeUserSettingsFile("""{"outputFiles":[]}""") },
             reportedOutputFiles = "unknown",
         ),
-        UnknownUserListCase(
-            description = "the user settings became a link to a missing file",
-            seed = { givenUserSettingsFileLinksTo(MISSING_FILE_PATH) },
-            reportedOutputFiles = "unknown",
-        ),
-        UnknownUserListCase(
-            description = "the user settings became a link to themselves",
-            seed = { givenUserSettingsFileLinksTo(userSettingsPath) },
-            reportedOutputFiles = "unknown",
-        ),
-        UnknownUserListCase(
-            description = "the directory of the user settings became a link to a missing directory",
-            seed = { givenUserSettingsDirectoryLinksTo("missing") },
-            reportedOutputFiles = "unknown",
-        ),
-        UnknownUserListCase(
-            description = "the directory of the user settings became inaccessible",
-            seed = { givenUserSettingsDirectoryIsInaccessible() },
-            reportedOutputFiles = "unknown",
-        ),
     )
+
+private val unreadableUserLists =
+    listOf<Pair<String, ScenarioSeed>>(
+        "the user settings became unreadable" to { givenUserSettingsFileIsUnreadable() },
+        "the user settings became a link to a missing file" to { givenUserSettingsFileLinksTo(MISSING_FILE_PATH) },
+        "the user settings became a link to themselves" to { givenUserSettingsFileLinksTo(userSettingsPath) },
+        "the directory of the user settings became a link to a missing directory" to {
+            givenUserSettingsDirectoryLinksTo("missing")
+        },
+        "the directory of the user settings became inaccessible" to { givenUserSettingsDirectoryIsInaccessible() },
+    ).map { (description, seed) -> UnknownUserListCase(description, seed, reportedOutputFiles = "unknown") }
 
 private data class InvalidListCase(
     val description: String,
@@ -220,29 +232,105 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
             given("a repository in ${mode.description} whose settings list NOTES.md and docs/guide.md") {
                 val customOutputFiles: ScenarioSeed = mode.seed.andThen(customOutputFilesWereGenerated)
 
-                unknownLists.forEach { unknownList ->
-                    given(unknownList.description) {
-                        val outputFilesAreUnknown: ScenarioSeed = customOutputFiles.andThen(unknownList.seed)
-                        val activatingCommands =
-                            listOf(listOf("sync"), listOf("use", "default"), listOf("sync", "--auto"), mode.initCommand)
+                val activatingCommands =
+                    listOf(listOf("sync"), listOf("use", "default"), listOf("sync", "--auto"), mode.initCommand)
+
+                given(listWithInvalidEntry.description) {
+                    val listIsInvalid: ScenarioSeed = customOutputFiles.andThen(listWithInvalidEntry.seed)
+
+                    activatingCommands.forEach { command ->
+                        action("loadout ${command.joinToString(" ")} is run") {
+                            val execution by memoizedCapturedExecution(
+                                seed = listIsInvalid,
+                                capture = { readManagedOutputsSnapshot() },
+                            ) { _ -> runCommand(*command.toTypedArray()) }
+
+                            then("it changes neither the files, their record nor the ignore rules") {
+                                execution.scenario.readManagedOutputsSnapshot() shouldBe execution.captured
+                            }
+
+                            then("it generates no built-in output file") {
+                                execution.scenario.shouldNotHaveGeneratedFiles()
+                            }
+
+                            then("it says that it keeps the files it manages until the file is fixed") {
+                                execution.result.shouldContainInStderr(KEEPS_FILES_UNTIL_REPOSITORY_REPAIR)
+                            }
+
+                            then("it exits with result 0") {
+                                execution.result.shouldHaveExitCode(0)
+                            }
+                        }
+                    }
+
+                    action("loadout is run without a subcommand") {
+                        val execution by memoizedAction(seed = listIsInvalid)
+
+                        then("it reports no added or removed output files") {
+                            execution.result.stderr shouldNotContain OUTPUT_FILES_CHANGE_WARNING
+                        }
+
+                        then("it prints no stale output warning") {
+                            execution.result.shouldNotHaveStaleWarning()
+                        }
+                    }
+
+                    given("loadout sync ran and then the settings were repaired") {
+                        val settingsWereRepaired: ScenarioSeed =
+                            listIsInvalid.andThen {
+                                givenCurrentLoadoutWasSynced()
+                                givenRepositorySettingsWereRepaired(NOTES_FILE_PATH, GUIDE_FILE_PATH)
+                            }
+
+                        action("loadout sync is run") {
+                            val execution by memoizedAction("sync", seed = settingsWereRepaired)
+
+                            then("it has nothing to do and nothing to adopt") {
+                                execution.result.output shouldBe
+                                    "Loadout `default` is active and up to date. Nothing to do.\n"
+                            }
+
+                            then("it manages the listed output files") {
+                                execution.scenario.readManagedPaths()
+                                    .shouldContainExactly(NOTES_FILE_PATH, GUIDE_FILE_PATH)
+                            }
+
+                            then("it exits with result 0") {
+                                execution.result.shouldHaveExitCode(0)
+                            }
+                        }
+                    }
+                }
+
+                unreadableLists.forEach { unreadableList ->
+                    given(unreadableList.description) {
+                        val settingsAreUnreadable: ScenarioSeed = customOutputFiles.andThen(unreadableList.seed)
 
                         activatingCommands.forEach { command ->
                             action("loadout ${command.joinToString(" ")} is run") {
                                 val execution by memoizedCapturedExecution(
-                                    seed = outputFilesAreUnknown,
-                                    capture = { readManagedOutputsSnapshot() },
+                                    seed = settingsAreUnreadable,
+                                    capture = { readGitExcludeFile() },
                                 ) { _ -> runCommand(*command.toTypedArray()) }
 
-                                then("it changes neither the files, their record nor the ignore rules") {
-                                    execution.scenario.readManagedOutputsSnapshot() shouldBe execution.captured
+                                then("it leaves only the injected guidance out of the managed files") {
+                                    execution.scenario.shouldHaveWrittenBothFiles(fileWithoutGuidance)
+                                }
+
+                                then("it records the new content of the same managed files") {
+                                    execution.scenario.shouldHaveRecordedBothFiles()
+                                }
+
+                                then("it leaves the ignore rules unchanged") {
+                                    execution.scenario.readGitExcludeFile() shouldBe execution.captured
                                 }
 
                                 then("it generates no built-in output file") {
                                     execution.scenario.shouldNotHaveGeneratedFiles()
                                 }
 
-                                then("it says that it keeps the files it manages until the file is fixed") {
-                                    execution.result.shouldContainInStderr(KEEPS_FILES_UNTIL_REPOSITORY_REPAIR)
+                                then("it says what it keeps and leaves out until the file is fixed") {
+                                    execution.result.shouldContainInStderr(OMITS_GUIDANCE_UNTIL_REPOSITORY_REPAIR)
                                 }
 
                                 then("it exits with result 0") {
@@ -252,16 +340,25 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                         }
 
                         action("loadout is run without a subcommand") {
-                            val execution by memoizedAction(seed = outputFilesAreUnknown)
+                            val execution by memoizedAction(seed = settingsAreUnreadable)
 
-                            then("it does not report the output files as out of date") {
-                                execution.result.stderr shouldNotContain "out of date"
+                            then("it reports no added or removed output files") {
+                                execution.result.stderr shouldNotContain OUTPUT_FILES_CHANGE_WARNING
+                            }
+
+                            then("it warns that the active loadout's output has changed") {
+                                execution.result.shouldContainInStderr("$staleWarningLine\n")
+                            }
+
+                            then("it says to fix .loadout.json before the sync") {
+                                execution.result.stderr shouldEndWith
+                                    "Fix .loadout.json, then run 'loadout sync' and restart your agent.\n"
                             }
                         }
 
                         given("loadout sync ran and then the settings were repaired") {
                             val settingsWereRepaired: ScenarioSeed =
-                                outputFilesAreUnknown.andThen {
+                                settingsAreUnreadable.andThen {
                                     givenCurrentLoadoutWasSynced()
                                     givenRepositorySettingsWereRepaired(NOTES_FILE_PATH, GUIDE_FILE_PATH)
                                 }
@@ -269,9 +366,13 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                             action("loadout sync is run") {
                                 val execution by memoizedAction("sync", seed = settingsWereRepaired)
 
-                                then("it has nothing to do and nothing to adopt") {
-                                    execution.result.output shouldBe
-                                        "Loadout `default` is active and up to date. Nothing to do.\n"
+                                then("it writes the injected guidance again") {
+                                    execution.scenario.shouldHaveWrittenBothFiles(fileWithGuidance)
+                                }
+
+                                then("it manages the listed output files") {
+                                    execution.scenario.readManagedPaths()
+                                        .shouldContainExactly(NOTES_FILE_PATH, GUIDE_FILE_PATH)
                                 }
 
                                 then("it exits with result 0") {
@@ -279,17 +380,23 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                                 }
                             }
                         }
+                    }
+                }
 
-                        given("NOTES.md was edited") {
-                            val notesWereEdited: ScenarioSeed =
-                                outputFilesAreUnknown.andThen {
-                                    givenOutputFileWasEdited(NOTES_FILE_PATH)
-                                }
+                given("NOTES.md was edited") {
+                    val notesWereEdited: ScenarioSeed =
+                        customOutputFiles.andThen {
+                            givenOutputFileWasEdited(NOTES_FILE_PATH)
+                        }
+
+                    (unreadableLists + listWithInvalidEntry).forEach { unknownList ->
+                        given(unknownList.description) {
+                            val outputFilesAreUnknown: ScenarioSeed = notesWereEdited.andThen(unknownList.seed)
 
                             activatingCommands.forEach { command ->
                                 action("loadout ${command.joinToString(" ")} is run") {
                                     val execution by memoizedCapturedExecution(
-                                        seed = notesWereEdited,
+                                        seed = outputFilesAreUnknown,
                                         capture = { readManagedOutputsSnapshot() },
                                     ) { _ -> runCommand(*command.toTypedArray()) }
 
@@ -319,7 +426,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
 
                             given("loadout sync was blocked, then the edit was undone and the settings repaired") {
                                 val editWasUndoneAndSettingsRepaired: ScenarioSeed =
-                                    notesWereEdited.andThen {
+                                    outputFilesAreUnknown.andThen {
                                         givenConflictBlocked("sync")
                                         // All outputs are identical. Use the guide to restore NOTES.md.
                                         writeWorkspaceFile(NOTES_FILE_PATH, requireWorkspaceFile(GUIDE_FILE_PATH))
@@ -362,8 +469,22 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                         )
                     }
 
-                    then("it describes the unreadable file and what it keeps in one line each") {
-                        execution.result.stderr.lines() shouldHaveSize 3
+                    then("it warns that it could not read the repository settings") {
+                        execution.result.stderr shouldStartWith UNREADABLE_SETTINGS_WARNING
+                    }
+
+                    then("it says what it keeps and leaves out until the file is fixed") {
+                        execution.result.shouldContainInStderr(OMITS_GUIDANCE_UNTIL_REPOSITORY_REPAIR)
+                    }
+
+                    then("it warns that the active loadout's output has changed") {
+                        execution.result.shouldContainInStderr("$staleWarningLine\n")
+                    }
+
+                    then("it reports the injected guidance as unknown") {
+                        execution.result.shouldContainInStdout(
+                            "Injected guidance: unknown (could not read .loadout.json)\n"
+                        )
                     }
 
                     then("it reports every other setting as unknown") {
@@ -419,7 +540,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
 
                         then("it reports the repair and the conflict without naming the default output files") {
                             execution.result.stderr shouldEndWith
-                                KEEPS_FILES_UNTIL_REPOSITORY_REPAIR +
+                                OMITS_GUIDANCE_UNTIL_REPOSITORY_REPAIR +
                                 "Fix .loadout.json and run 'loadout sync'.\n" +
                                 "No output files were changed. Resolve these conflicts first:\n" +
                                 "  • NOTES.md: it was edited after Loadout generated it\n" +
@@ -444,7 +565,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                         }
 
                         then("it does not claim to keep the files it managed") {
-                            execution.result.stderr shouldNotContain "already manages"
+                            execution.result.stderr shouldNotContain "keep managing the same output files"
                         }
                     }
 
@@ -470,7 +591,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                     then("it warns that it could not read the settings and keeps the files it manages") {
                         execution.result.stderr shouldBe
                             "${UNREADABLE_SETTINGS_WARNING}Cannot open file: .loadout.json\n" +
-                            KEEPS_FILES_UNTIL_REPOSITORY_REPAIR
+                            OMITS_GUIDANCE_UNTIL_REPOSITORY_REPAIR
                     }
                 }
 
@@ -526,11 +647,19 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                     action("loadout sync is run") {
                         val execution by memoizedCapturedExecution(
                             seed = settingsCannotBeOpened,
-                            capture = { readManagedOutputsSnapshot() },
+                            capture = { readGitExcludeFile() },
                         ) { _ -> runCommand("sync") }
 
-                        then("it changes neither the files, their record nor the ignore rules") {
-                            execution.scenario.readManagedOutputsSnapshot() shouldBe execution.captured
+                        then("it leaves only the injected guidance out of the managed files") {
+                            execution.scenario.shouldHaveWrittenBothFiles(fileWithoutGuidance)
+                        }
+
+                        then("it records the new content of the same managed files") {
+                            execution.scenario.shouldHaveRecordedBothFiles()
+                        }
+
+                        then("it leaves the ignore rules unchanged") {
+                            execution.scenario.readGitExcludeFile() shouldBe execution.captured
                         }
 
                         then("it warns that it could not read the repository settings") {
@@ -678,13 +807,50 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                 givenCurrentLoadoutWasSynced()
             }
 
-            unknownUserLists.forEach { unknownList ->
-                given(unknownList.description) {
-                    val userListIsUnknown: ScenarioSeed = userOutputFiles.andThen(unknownList.seed)
+            suspend fun BehaviorSpecGivenContainerScope.unknownUserListPaths(
+                unknownList: UnknownUserListCase,
+                userListIsUnknown: ScenarioSeed,
+            ) {
+                action("loadout config is run with --user") {
+                    val execution by memoizedAction("config", "--user", seed = userListIsUnknown)
+
+                    then("it reports the user's output files as ${unknownList.reportedOutputFiles}") {
+                        execution.result.shouldContainInStdout("Output files: ${unknownList.reportedOutputFiles}\n")
+                    }
+                }
+
+                action("loadout sync is run with --adopt CLAUDE.md") {
+                    val execution by memoizedAction("sync", "--adopt", claudeFilePath, seed = userListIsUnknown)
+
+                    then("it rejects CLAUDE.md and says to fix the user settings first") {
+                        execution.result.stderr shouldEndWith
+                            "Cannot adopt CLAUDE.md because it is not an output file\n$ADOPT_AFTER_USER_REPAIR"
+                    }
+                }
+
+                given("NOTES.md was edited") {
+                    val notesWereEdited: ScenarioSeed =
+                        userListIsUnknown.andThen {
+                            givenOutputFileWasEdited(NOTES_FILE_PATH)
+                        }
+
+                    action("loadout sync is run") {
+                        val execution by memoizedAction("sync", seed = notesWereEdited)
+
+                        then("it does not suggest changing the output files with loadout config") {
+                            execution.result.stderr shouldEndWith CLOSING_ADVICE_WITHOUT_CONFIG
+                        }
+                    }
+                }
+            }
+
+            invalidUserLists.forEach { invalidList ->
+                given(invalidList.description) {
+                    val userListIsInvalid: ScenarioSeed = userOutputFiles.andThen(invalidList.seed)
 
                     action("loadout sync is run") {
                         val execution by memoizedCapturedExecution(
-                            seed = userListIsUnknown,
+                            seed = userListIsInvalid,
                             capture = { readManagedOutputsSnapshot() },
                         ) { _ -> runCommand("sync") }
 
@@ -697,37 +863,38 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                         }
                     }
 
-                    action("loadout config is run with --user") {
-                        val execution by memoizedAction("config", "--user", seed = userListIsUnknown)
+                    unknownUserListPaths(invalidList, userListIsInvalid)
+                }
+            }
 
-                        then("it reports the user's output files as ${unknownList.reportedOutputFiles}") {
-                            execution.result.shouldContainInStdout("Output files: ${unknownList.reportedOutputFiles}\n")
+            unreadableUserLists.forEach { unreadableList ->
+                given(unreadableList.description) {
+                    val userSettingsAreUnreadable: ScenarioSeed = userOutputFiles.andThen(unreadableList.seed)
+
+                    action("loadout sync is run") {
+                        val execution by memoizedCapturedExecution(
+                            seed = userSettingsAreUnreadable,
+                            capture = { readGitExcludeFile() },
+                        ) { _ -> runCommand("sync") }
+
+                        then("it leaves only the injected guidance out of the managed files") {
+                            execution.scenario.shouldHaveWrittenBothFiles(fileWithoutGuidance)
+                        }
+
+                        then("it records the new content of the same managed files") {
+                            execution.scenario.shouldHaveRecordedBothFiles()
+                        }
+
+                        then("it leaves the ignore rules unchanged") {
+                            execution.scenario.readGitExcludeFile() shouldBe execution.captured
+                        }
+
+                        then("it says what it keeps and leaves out until the user settings are fixed") {
+                            execution.result.stderr shouldEndWith OMITS_GUIDANCE_UNTIL_USER_REPAIR
                         }
                     }
 
-                    action("loadout sync is run with --adopt CLAUDE.md") {
-                        val execution by memoizedAction("sync", "--adopt", claudeFilePath, seed = userListIsUnknown)
-
-                        then("it rejects CLAUDE.md and says to fix the user settings first") {
-                            execution.result.stderr shouldEndWith
-                                "Cannot adopt CLAUDE.md because it is not an output file\n$ADOPT_AFTER_USER_REPAIR"
-                        }
-                    }
-
-                    given("NOTES.md was edited") {
-                        val notesWereEdited: ScenarioSeed =
-                            userListIsUnknown.andThen {
-                                givenOutputFileWasEdited(NOTES_FILE_PATH)
-                            }
-
-                        action("loadout sync is run") {
-                            val execution by memoizedAction("sync", seed = notesWereEdited)
-
-                            then("it does not suggest changing the output files with loadout config") {
-                                execution.result.stderr shouldEndWith CLOSING_ADVICE_WITHOUT_CONFIG
-                            }
-                        }
-                    }
+                    unknownUserListPaths(unreadableList, userSettingsAreUnreadable)
                 }
             }
 
@@ -787,7 +954,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it says to fix .loadout.json") {
-                        execution.result.shouldContainInStderr(KEEPS_FILES_UNTIL_REPOSITORY_REPAIR)
+                        execution.result.shouldContainInStderr(OMITS_GUIDANCE_UNTIL_REPOSITORY_REPAIR)
                     }
 
                     then("it does not say that it ignored an entry of the user settings") {
@@ -930,7 +1097,7 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it does not claim to keep files it manages") {
-                        execution.result.stderr shouldNotContain "already manages"
+                        execution.result.stderr shouldNotContain "keep managing the same output files"
                     }
                 }
 
@@ -1003,7 +1170,10 @@ class UnknownOutputFilesE2eSpec : E2eBehaviorSuite({
                                 }
 
                                 then("it generates the file that it could not write before") {
-                                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent, GUIDE_FILE_PATH)
+                                    execution.scenario.shouldHaveBodyAfterGuidance(
+                                        firstFragmentContent,
+                                        GUIDE_FILE_PATH
+                                    )
                                 }
 
                                 then("it exits with result 0") {

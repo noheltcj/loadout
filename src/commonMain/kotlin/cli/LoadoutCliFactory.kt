@@ -1,6 +1,5 @@
 package cli
 
-import cli.commands.AddCommand
 import cli.commands.ConfigCommand
 import cli.commands.CopyFragmentCommand
 import cli.commands.CreateCommand
@@ -9,6 +8,8 @@ import cli.commands.InitCommand
 import cli.commands.LinkCommand
 import cli.commands.ListCommand
 import cli.commands.RemoveCommand
+import cli.commands.RemovedCommand
+import cli.commands.ReplacementCommand
 import cli.commands.SyncCommand
 import cli.commands.UnlinkCommand
 import cli.commands.UseCommand
@@ -18,6 +19,7 @@ import com.github.ajalt.clikt.core.subcommands
 
 fun createLoadoutCommand(applicationScope: ApplicationScope): CliktCommand =
     LoadoutCli(
+        resolveEffectiveSettings = applicationScope.resolveEffectiveSettings,
         readCurrentLoadoutStatus = applicationScope.readCurrentLoadoutStatus,
         checkLoadoutSync = applicationScope.checkLoadoutSync
     ).subcommands(
@@ -41,14 +43,14 @@ fun createLoadoutCommand(applicationScope: ApplicationScope): CliktCommand =
         SyncCommand(
             syncLoadout = applicationScope.syncLoadout
         ),
-        AddCommand(
-            linkFragmentToLoadout = applicationScope.linkFragmentToLoadout
-        ),
+        RemovedCommand(name = "add", replacement = ReplacementCommand.FragmentLink),
+        RemovedCommand(name = "link", replacement = ReplacementCommand.FragmentLink),
+        RemovedCommand(name = "unlink", replacement = ReplacementCommand.FragmentUnlink),
         RemoveCommand(
             removeLoadout = applicationScope.removeLoadout
         ),
         ConfigCommand(
-            getRepositorySettings = applicationScope.getRepairableRepositorySettings,
+            resolveEffectiveSettings = applicationScope.resolveEffectiveSettings,
             updateRepositorySettings = applicationScope.updateRepositorySettings,
             ignoreFragmentsHomes = applicationScope.ignoreFragmentsHomes,
             resolveOutputFiles = applicationScope.resolveOutputFiles,

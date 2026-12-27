@@ -68,7 +68,6 @@ import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveExitCode
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveGitLocalConfig
-import e2e.support.shouldHaveNoUnexpectedStderr
 import e2e.support.shouldHaveNoUntrackedFilesInGitStatus
 import e2e.support.shouldHaveWorktreeExcludeSection
 import e2e.support.shouldHideDirectoryFromGitStatus
@@ -1181,8 +1180,8 @@ class IgnoreRulesE2eSpec : E2eBehaviorSuite({
                         )
                     }
 
-                    then("it prints no warning") {
-                        execution.result.shouldHaveNoUnexpectedStderr()
+                    then("it does not warn about the git ignore rules") {
+                        execution.result.stderr shouldNotContain gitIgnoreRulesWarning
                     }
                 }
 

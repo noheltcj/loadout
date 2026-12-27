@@ -4,8 +4,9 @@ import domain.entity.ComposedOutput
 import domain.entity.Loadout
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
-import domain.policy.RepositorySettingsRepair
 import domain.policy.RepositorySettingsRepairWarning
+import domain.settings.EffectiveSettings
+import domain.settings.ResolveEffectiveSettingsUseCase
 
 sealed interface SyncLoadoutInput {
     data class Print(val selection: SyncSelection) : SyncLoadoutInput
@@ -21,63 +22,56 @@ sealed interface SyncLoadoutResult {
         val repositorySettingsWarnings: List<RepositorySettingsRepairWarning>,
     ) : SyncLoadoutResult
 
-    /** [repositorySettingsWarnings] may explain why the printed loadout differs from the repository default. */
-    data class PrintedToStandardOutput(
-        val composedOutput: ComposedOutput,
-        val repositorySettingsWarnings: List<RepositorySettingsRepairWarning>,
-    ) : SyncLoadoutResult
+    data class PrintedToStandardOutput(val preview: LoadoutOutputPreview) : SyncLoadoutResult
 
-    data class Activated(
-        val composedOutput: ComposedOutput,
-        val activation: LoadoutActivation,
-    ) : SyncLoadoutResult
+    data class Activated(val activation: LoadoutActivation) : SyncLoadoutResult
 }
 
 class SyncLoadoutUseCase(
-    private val getRepositorySettings: GetRepairableRepositorySettingsUseCase,
+    private val resolveEffectiveSettings: ResolveEffectiveSettingsUseCase,
     private val getTargetLoadoutForSync: GetTargetLoadoutForSyncUseCase,
     private val composeLoadout: ComposeLoadoutUseCase,
+    private val previewLoadoutOutput: PreviewLoadoutOutputUseCase,
     private val activateComposedLoadout: ActivateComposedLoadoutUseCase,
 ) {
-    operator fun invoke(input: SyncLoadoutInput): Result<SyncLoadoutResult, LoadoutError> =
-        getRepositorySettings().flatMap { repair ->
-            getTargetLoadoutForSync(input.selection, repair.settings).flatMap { selection ->
-                selection.fold(
-                    onNone = { Result.Success(SyncLoadoutResult.NoCurrentLoadout(repair.warnings)) },
-                    onSelected = { loadout -> syncLoadout(loadout, input, repair) },
-                )
-            }
+    operator fun invoke(input: SyncLoadoutInput): Result<SyncLoadoutResult, LoadoutError> {
+        val settings = resolveEffectiveSettings()
+
+        return getTargetLoadoutForSync(input.selection, settings.repositorySettings).flatMap { selection ->
+            selection.fold(
+                onNone = {
+                    Result.Success(SyncLoadoutResult.NoCurrentLoadout(settings.repositorySettings.warnings))
+                },
+                onSelected = { loadout -> syncLoadout(loadout, input, settings) },
+            )
         }
+    }
 
     private fun syncLoadout(
         loadout: Loadout,
         input: SyncLoadoutInput,
-        repositorySettings: RepositorySettingsRepair,
+        settings: EffectiveSettings,
     ): Result<SyncLoadoutResult, LoadoutError> =
         composeLoadout(loadout).flatMap { composedOutput ->
             when (input) {
-                is SyncLoadoutInput.Print -> {
-                    val warnings =
-                        when (input.selection) {
-                            SyncSelection.ActiveLoadout -> emptyList()
-                            SyncSelection.RepositoryDefaultThenActive -> repositorySettings.warnings
-                        }
-                    Result.Success(SyncLoadoutResult.PrintedToStandardOutput(composedOutput, warnings))
-                }
+                is SyncLoadoutInput.Print ->
+                    Result.Success(
+                        SyncLoadoutResult.PrintedToStandardOutput(previewLoadoutOutput(composedOutput, settings))
+                    )
 
-                is SyncLoadoutInput.ActivateCurrent -> activate(composedOutput, repositorySettings, input.adoptedPaths)
+                is SyncLoadoutInput.ActivateCurrent -> activate(composedOutput, settings, input.adoptedPaths)
                 SyncLoadoutInput.ActivateAutomatically ->
-                    activate(composedOutput, repositorySettings, adoptedPaths = emptySet())
+                    activate(composedOutput, settings, adoptedPaths = emptySet())
             }
         }
 
     private fun activate(
         composedOutput: ComposedOutput,
-        repositorySettings: RepositorySettingsRepair,
+        settings: EffectiveSettings,
         adoptedPaths: Set<String>,
     ): Result<SyncLoadoutResult, LoadoutError> =
-        activateComposedLoadout(PrepareLoadoutActivationInput(composedOutput, repositorySettings, adoptedPaths))
-            .map { activation -> SyncLoadoutResult.Activated(composedOutput, activation) }
+        activateComposedLoadout(PrepareLoadoutActivationInput(composedOutput, settings, adoptedPaths))
+            .map(SyncLoadoutResult::Activated)
 }
 
 private val SyncLoadoutInput.selection: SyncSelection

@@ -30,6 +30,9 @@ data class UserSettingsRepair(
             }
 }
 
+val UserSettingsRepairWarning.affectsGeneratedText: Boolean
+    get() = this is UserSettingsRepairWarning.UnreadableSettingsIgnored
+
 sealed interface UserSettingsRepairWarning {
     data class UnreadableSettingsIgnored(
         val location: UserSettingsLocation,

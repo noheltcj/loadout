@@ -5,8 +5,9 @@ import domain.entity.UserSettings
 import domain.entity.UserSettingsFile
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
-import domain.policy.UserSettingsRepair
+import domain.entity.settingsOrDefaults
 import domain.policy.UserSettingsRepairWarning
+import domain.policy.repairUserSettings
 import domain.policy.validateUserSettings
 import domain.repository.UserSettingsRepository
 
@@ -14,9 +15,10 @@ sealed interface UserSettingsUpdateInput {
     data class OutputFiles(val outputFiles: List<String>) : UserSettingsUpdateInput
 
     data object UnsetOutputFiles : UserSettingsUpdateInput
+
+    data class InjectGuidance(val isEnabled: Boolean) : UserSettingsUpdateInput
 }
 
-/** Replaces an unreadable file rather than failing on it. */
 class UpdateUserSettingsUseCase(
     private val userSettingsRepository: UserSettingsRepository,
     private val loadoutFileLocations: LoadoutFileLocations,
@@ -27,25 +29,42 @@ class UpdateUserSettingsUseCase(
                 Result.Error(LoadoutError.UserConfigDirectoryNotFound(file.environmentVariables))
 
             is UserSettingsFile.Located ->
-                validateUserSettings(file.currentSettings().updatedBy(input), loadoutFileLocations)
-                    .flatMap { validSettings ->
-                        userSettingsRepository.saveUserSettings(file, validSettings).map {
-                            LocatedUserSettings(
-                                file = UserSettingsFile.Present(file.location, validSettings),
-                                repair = UserSettingsRepair(validSettings, warnings = file.replacementWarnings()),
-                            )
-                        }
+                updateSettings(file, input).flatMap { updatedSettings ->
+                    userSettingsRepository.saveUserSettings(file, updatedSettings).map {
+                        describeSavedSettings(file, updatedSettings)
                     }
+                }
         }
-}
 
-private fun UserSettingsFile.Located.currentSettings(): UserSettings =
-    when (this) {
-        is UserSettingsFile.Present -> settings
-        is UserSettingsFile.Absent,
-        is UserSettingsFile.Unreadable,
-        -> UserSettings()
+    private fun updateSettings(
+        file: UserSettingsFile.Located,
+        input: UserSettingsUpdateInput,
+    ): Result<UserSettings, LoadoutError> =
+        when (input) {
+            is UserSettingsUpdateInput.OutputFiles ->
+                validateUserSettings(
+                    file.settingsOrDefaults.copy(outputFiles = input.outputFiles),
+                    loadoutFileLocations
+                )
+
+            UserSettingsUpdateInput.UnsetOutputFiles -> Result.Success(file.settingsOrDefaults.copy(outputFiles = null))
+            is UserSettingsUpdateInput.InjectGuidance ->
+                Result.Success(file.settingsOrDefaults.copy(injectGuidance = input.isEnabled))
+        }
+
+    private fun describeSavedSettings(
+        replacedFile: UserSettingsFile.Located,
+        savedSettings: UserSettings,
+    ): LocatedUserSettings {
+        val savedFile = UserSettingsFile.Present(replacedFile.location, savedSettings)
+        val repair = repairUserSettings(savedFile, loadoutFileLocations)
+
+        return LocatedUserSettings(
+            file = savedFile,
+            repair = repair.copy(warnings = replacedFile.replacementWarnings() + repair.warnings),
+        )
     }
+}
 
 private fun UserSettingsFile.Located.replacementWarnings(): List<UserSettingsRepairWarning> =
     when (this) {
@@ -53,10 +72,4 @@ private fun UserSettingsFile.Located.replacementWarnings(): List<UserSettingsRep
         is UserSettingsFile.Present,
         is UserSettingsFile.Absent,
         -> emptyList()
-    }
-
-private fun UserSettings.updatedBy(input: UserSettingsUpdateInput): UserSettings =
-    when (input) {
-        is UserSettingsUpdateInput.OutputFiles -> copy(outputFiles = input.outputFiles)
-        UserSettingsUpdateInput.UnsetOutputFiles -> copy(outputFiles = null)
     }

@@ -1,10 +1,11 @@
 package domain.usecase
 
 import domain.entity.LocalLoadoutStateReading
-import domain.entity.RepositorySettings
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.repository.LocalLoadoutStateRepository
+import domain.settings.RepositorySettingsReading
+import domain.settings.readableSettings
 
 enum class SyncSelection {
     ActiveLoadout,
@@ -17,12 +18,12 @@ class GetTargetLoadoutForSyncUseCase(
 ) {
     operator fun invoke(
         selection: SyncSelection,
-        settings: RepositorySettings,
+        repositorySettings: RepositorySettingsReading,
     ): Result<CurrentLoadoutSelection, LoadoutError> =
         when (selection) {
             SyncSelection.ActiveLoadout -> getActiveLoadout()
             SyncSelection.RepositoryDefaultThenActive ->
-                settings.defaultLoadoutName
+                repositorySettings.readableSettings?.defaultLoadoutName
                     ?.let { defaultName -> getLoadout(defaultName).map(CurrentLoadoutSelection::Selected) }
                     ?: getActiveLoadout()
         }

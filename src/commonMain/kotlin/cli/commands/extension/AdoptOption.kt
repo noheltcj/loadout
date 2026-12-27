@@ -29,8 +29,5 @@ fun CliktCommand.requireNoAdoptions(
     }
 }
 
-internal fun loadoutCommandLine(
-    arguments: List<String>,
-    adoptedPaths: List<String> = emptyList(),
-): String =
-    (listOf("loadout") + arguments + adoptedPaths.flatMap { path -> listOf(ADOPT_OPTION, path) }).joinToString(" ")
+internal fun SuggestedCommand.adopting(paths: Collection<String>): SuggestedCommand =
+    copy(arguments = arguments + paths.map { path -> SuggestedArgument.Option(ADOPT_OPTION, path) })

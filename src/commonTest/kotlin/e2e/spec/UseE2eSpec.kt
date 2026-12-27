@@ -20,8 +20,8 @@ import e2e.support.shouldContainInOutput
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveNoBackups
 import e2e.support.shouldNotHaveGeneratedFiles
@@ -75,7 +75,7 @@ class UseE2eSpec : E2eBehaviorSuite({
                 val execution by memoizedAction("use", "alpha", seed = validLoadout)
 
                 then("it composes that loadout") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it marks that loadout as current") {
@@ -170,7 +170,7 @@ class UseE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it leaves the generated body unchanged") {
-                        execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                     }
                 }
             }
@@ -190,7 +190,7 @@ class UseE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it keeps the composed body") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it creates no backup") {

@@ -1,6 +1,5 @@
 package domain.usecase
 
-import domain.entity.ComposedOutput
 import domain.entity.Loadout
 import domain.entity.LoadoutMetadata
 import domain.entity.LocalLoadoutStateReading
@@ -10,11 +9,15 @@ import domain.entity.error.AdoptionRejection
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 import domain.entity.packaging.toNonEmptyListOrNull
-import domain.policy.RepositorySettingsRepair
-import domain.policy.reportUnreadableSettings
+import domain.guidance.GuidanceInjection
+import domain.guidance.guidanceInjection
 import domain.repository.EnvironmentRepository
 import domain.repository.LoadoutRepository
 import domain.repository.LocalLoadoutStateRepository
+import domain.settings.EffectiveSettings
+import domain.settings.RepositorySettingsReading
+import domain.settings.ResolveEffectiveSettingsUseCase
+import domain.settings.readableSettings
 
 data class InitializeLoadoutProjectInput(
     val mode: RepositoryMode,
@@ -69,7 +72,6 @@ sealed interface InitializeLoadoutProjectResult {
 
     data class Initialized(
         val selection: InitialSelection,
-        val composedOutput: ComposedOutput,
         val activation: LoadoutActivation.Finished,
         val hooks: GitHookSetup,
     ) : InitializeLoadoutProjectResult
@@ -77,6 +79,7 @@ sealed interface InitializeLoadoutProjectResult {
     /** Several loadouts exist, but there's no active loadout or valid default. */
     data class NoSelection(
         val context: ActivationContext,
+        val guidanceInjection: GuidanceInjection,
         val localState: LocalLoadoutStateReading,
         val repositoryDefault: RepositoryDefaultLoadoutOutcome,
         val ignoreRules: ConfigureGitIgnoreRulesResult,
@@ -92,26 +95,27 @@ class InitializeLoadoutProjectUseCase(
     private val composeLoadout: ComposeLoadoutUseCase,
     private val prepareLoadoutActivation: PrepareLoadoutActivationUseCase,
     private val completeLoadoutActivation: CompleteLoadoutActivationUseCase,
-    private val resolveOutputFiles: ResolveOutputFilesUseCase,
-    private val getRepositorySettings: GetRepairableRepositorySettingsUseCase,
+    private val resolveActivationContext: ResolveActivationContextUseCase,
+    private val resolveEffectiveSettings: ResolveEffectiveSettingsUseCase,
     private val updateRepositorySettings: UpdateRepositorySettingsUseCase,
     private val setUpGitHooks: SetUpGitHooksUseCase,
     private val configureGitIgnoreRules: ConfigureGitIgnoreRulesUseCase,
 ) {
-    operator fun invoke(input: InitializeLoadoutProjectInput): Result<InitializeLoadoutProjectResult, LoadoutError> =
-        getRepositorySettings().flatMap { repositorySettings ->
-            listLoadouts().flatMap { loadouts ->
-                if (loadouts.isEmpty()) {
-                    initializeNewRepository(input, repositorySettings)
-                } else {
-                    initializeExistingLoadouts(input, repositorySettings, loadouts)
-                }
+    operator fun invoke(input: InitializeLoadoutProjectInput): Result<InitializeLoadoutProjectResult, LoadoutError> {
+        val settings = resolveEffectiveSettings()
+
+        return listLoadouts().flatMap { loadouts ->
+            if (loadouts.isEmpty()) {
+                initializeNewRepository(input, settings)
+            } else {
+                initializeExistingLoadouts(input, settings, loadouts)
             }
         }
+    }
 
     private fun initializeNewRepository(
         input: InitializeLoadoutProjectInput,
-        repositorySettings: RepositorySettingsRepair,
+        settings: EffectiveSettings,
     ): Result<InitializeLoadoutProjectResult, LoadoutError> {
         if (loadoutRepository.exists(input.defaultLoadoutName)) {
             return Result.Error(LoadoutError.LoadoutAlreadyExists(input.defaultLoadoutName))
@@ -128,12 +132,12 @@ class InitializeLoadoutProjectUseCase(
             InitialSelection.Created(
                 loadoutName = loadout.name,
                 repositoryDefault =
-                repositoryDefaultOutcome(input.mode, repositorySettings, loadouts = listOf(loadout)),
+                repositoryDefaultOutcome(input.mode, settings.repositorySettings, loadouts = listOf(loadout)),
             )
 
-        return activate(input, repositorySettings, loadout, selection) { finish ->
+        return activate(input, settings, loadout, selection) { finish ->
             loadoutRepository.save(loadout).flatMap {
-                applyRepositoryDefault(selection.repositoryDefault).fold(
+                applyRepositoryDefault(selection.repositoryDefault, settings.repositorySettings).fold(
                     onSuccess = { Result.Success(finish()) },
                     onError = { error ->
                         Result.Success(InitializeLoadoutProjectResult.RepositoryDefaultNotSaved(loadout.name, error))
@@ -145,28 +149,28 @@ class InitializeLoadoutProjectUseCase(
 
     private fun initializeExistingLoadouts(
         input: InitializeLoadoutProjectInput,
-        repositorySettings: RepositorySettingsRepair,
+        settings: EffectiveSettings,
         loadouts: List<Loadout>,
     ): Result<InitializeLoadoutProjectResult, LoadoutError> {
         val localState = localLoadoutStateRepository.loadLocalState()
-        val configuredDefaultLoadoutName = repositorySettings.settings.defaultLoadoutName
-        val repositoryDefault = repositoryDefaultOutcome(input.mode, repositorySettings, loadouts)
+        val configuredDefaultLoadoutName = settings.repositorySettings.readableSettings?.defaultLoadoutName
+        val repositoryDefault = repositoryDefaultOutcome(input.mode, settings.repositorySettings, loadouts)
         val loadout =
             loadouts.named(localState.activeLoadoutName)
                 ?: loadouts.named(configuredDefaultLoadoutName)
                 ?: loadouts.singleOrNull()
 
         return if (loadout == null) {
-            val context = ActivationContext(repositorySettings, resolveOutputFiles(repositorySettings, localState))
+            val context = resolveActivationContext(settings, localState)
 
             rejectAdoptions(input.adoptedPaths, context).flatMap {
-                finishWithoutSelection(input.mode, context, localState, repositoryDefault)
+                finishWithoutSelection(input.mode, settings, context, localState, repositoryDefault)
             }
         } else {
             val selection = InitialSelection.Existing(loadout.name, repositoryDefault)
 
-            activate(input, repositorySettings, loadout, selection) { finish ->
-                applyRepositoryDefault(repositoryDefault).map { finish() }
+            activate(input, settings, loadout, selection) { finish ->
+                applyRepositoryDefault(repositoryDefault, settings.repositorySettings).map { finish() }
             }
         }
     }
@@ -174,14 +178,14 @@ class InitializeLoadoutProjectUseCase(
     /** Call [save] only after checking for conflicts. It calls `finish` to write the output files. */
     private fun activate(
         input: InitializeLoadoutProjectInput,
-        repositorySettings: RepositorySettingsRepair,
+        settings: EffectiveSettings,
         loadout: Loadout,
         selection: InitialSelection,
         save: (finish: () -> InitializeLoadoutProjectResult) -> Result<InitializeLoadoutProjectResult, LoadoutError>,
     ): Result<InitializeLoadoutProjectResult, LoadoutError> =
         composeLoadout(loadout).flatMap { composedOutput ->
             prepareLoadoutActivation(
-                PrepareLoadoutActivationInput(composedOutput, repositorySettings, input.adoptedPaths)
+                PrepareLoadoutActivationInput(composedOutput, settings, input.adoptedPaths)
             ).flatMap { prepared ->
                 when (val plan = prepared.plan) {
                     is OutputPlan.Blocked ->
@@ -190,7 +194,7 @@ class InitializeLoadoutProjectUseCase(
                         )
 
                     is OutputPlan.Ready ->
-                        save { completeActivation(input.mode, prepared.context, plan, composedOutput, selection) }
+                        save { completeActivation(input.mode, prepared.context, plan, selection) }
                 }
             }
         }
@@ -199,7 +203,6 @@ class InitializeLoadoutProjectUseCase(
         mode: RepositoryMode,
         context: ActivationContext,
         plan: OutputPlan.Ready,
-        composedOutput: ComposedOutput,
         selection: InitialSelection,
     ): InitializeLoadoutProjectResult {
         val input = CompleteLoadoutActivationInput(context, plan, RepositoryModeSelection.Requested(mode))
@@ -207,19 +210,21 @@ class InitializeLoadoutProjectUseCase(
         return when (val activation = completeLoadoutActivation(input)) {
             is LoadoutActivation.Stopped -> InitializeLoadoutProjectResult.Stopped(selection, activation)
             is LoadoutActivation.Finished ->
-                InitializeLoadoutProjectResult.Initialized(selection, composedOutput, activation, setUpHooks(mode))
+                InitializeLoadoutProjectResult.Initialized(selection, activation, setUpHooks(mode))
         }
     }
 
     private fun finishWithoutSelection(
         mode: RepositoryMode,
+        settings: EffectiveSettings,
         context: ActivationContext,
         localState: LocalLoadoutStateReading,
         repositoryDefault: RepositoryDefaultLoadoutOutcome,
     ): Result<InitializeLoadoutProjectResult, LoadoutError> =
-        applyRepositoryDefault(repositoryDefault).map {
+        applyRepositoryDefault(repositoryDefault, settings.repositorySettings).map {
             InitializeLoadoutProjectResult.NoSelection(
                 context = context,
+                guidanceInjection = settings.guidanceInjection,
                 localState = localState,
                 repositoryDefault = repositoryDefault,
                 ignoreRules =
@@ -244,7 +249,10 @@ class InitializeLoadoutProjectUseCase(
             ?.let { rejections -> Result.Error(context.rejectAdoptions(rejections)) }
             ?: Result.Success(Unit)
 
-    private fun applyRepositoryDefault(outcome: RepositoryDefaultLoadoutOutcome): Result<Unit, LoadoutError> =
+    private fun applyRepositoryDefault(
+        outcome: RepositoryDefaultLoadoutOutcome,
+        repositorySettings: RepositorySettingsReading,
+    ): Result<Unit, LoadoutError> =
         when (outcome) {
             is RepositoryDefaultLoadoutOutcome.Preserved,
             RepositoryDefaultLoadoutOutcome.Unset,
@@ -252,11 +260,14 @@ class InitializeLoadoutProjectUseCase(
             -> Result.Success(Unit)
 
             is RepositoryDefaultLoadoutOutcome.Selected ->
-                updateRepositorySettings(RepositorySettingsUpdateInput.DefaultLoadout(outcome.loadoutName))
-                    .map { Unit }
+                updateRepositorySettings(
+                    repositorySettings,
+                    RepositorySettingsUpdateInput.DefaultLoadout(outcome.loadoutName),
+                ).map { Unit }
 
             RepositoryDefaultLoadoutOutcome.ClearedStaleSelection ->
-                updateRepositorySettings(RepositorySettingsUpdateInput.DefaultLoadout(null)).map { Unit }
+                updateRepositorySettings(repositorySettings, RepositorySettingsUpdateInput.DefaultLoadout(null))
+                    .map { Unit }
         }
 
     private fun setUpHooks(mode: RepositoryMode): GitHookSetup =
@@ -277,17 +288,18 @@ private fun List<Loadout>.named(name: String?): Loadout? = find { loadout -> loa
 
 private fun repositoryDefaultOutcome(
     mode: RepositoryMode,
-    repositorySettings: RepositorySettingsRepair,
+    repositorySettings: RepositorySettingsReading,
     loadouts: List<Loadout>,
 ): RepositoryDefaultLoadoutOutcome {
-    val configuredDefaultLoadoutName = repositorySettings.settings.defaultLoadoutName
+    val configuredDefaultLoadoutName = repositorySettings.readableSettings?.defaultLoadoutName
     val configuredDefault = loadouts.named(configuredDefaultLoadoutName)
     val onlyLoadout = loadouts.singleOrNull()
 
     return when {
         configuredDefault != null -> RepositoryDefaultLoadoutOutcome.Preserved(configuredDefault.name)
 
-        repositorySettings.warnings.reportUnreadableSettings -> RepositoryDefaultLoadoutOutcome.SettingsLeftUnchanged
+        repositorySettings is RepositorySettingsReading.Unreadable ->
+            RepositoryDefaultLoadoutOutcome.SettingsLeftUnchanged
 
         // Local mode keeps repository settings untracked, so init never writes them.
         mode == RepositoryMode.Local -> RepositoryDefaultLoadoutOutcome.Unset

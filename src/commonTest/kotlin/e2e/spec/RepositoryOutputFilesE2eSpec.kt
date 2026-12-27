@@ -47,8 +47,8 @@ import e2e.support.shouldBeHiddenFromGitStatus
 import e2e.support.shouldBeVisibleToGitStatus
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveNoBackups
 import e2e.support.shouldHaveNoUnexpectedStderr
@@ -63,7 +63,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 
-// A fresh default loadout has no fragments, so only the header is generated.
+// A fresh default loadout has no fragments, so nothing follows the header and the injected guidance.
 private const val DEFAULT_LOADOUT_BODY = ""
 private const val MAIN_WORKTREE_EXCLUDE_KEY = "main"
 private const val OUTPUT_FILES_VALIDATION_ERROR = "Validation error in 'output-files'"
@@ -492,7 +492,7 @@ class RepositoryOutputFilesE2eSpec : E2eBehaviorSuite({
                                 }
 
                                 then("it writes the composed body to AGENTS.md") {
-                                    execution.scenario.shouldHaveGeneratedBody(DEFAULT_LOADOUT_BODY, agentsFilePath)
+                                    execution.scenario.shouldHaveBodyAfterGuidance(DEFAULT_LOADOUT_BODY, agentsFilePath)
                                 }
 
                                 then("it records the content it wrote to AGENTS.md") {
@@ -592,7 +592,7 @@ class RepositoryOutputFilesE2eSpec : E2eBehaviorSuite({
                         }
 
                         then("it writes the composed body to .github/copilot-instructions.md") {
-                            execution.scenario.shouldHaveGeneratedBody(
+                            execution.scenario.shouldHaveBodyAfterGuidance(
                                 expected = DEFAULT_LOADOUT_BODY,
                                 fileName = copilotInstructionsFilePath,
                             )
@@ -770,7 +770,7 @@ class RepositoryOutputFilesE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it restores the composed body in CLAUDE.md") {
-                        execution.scenario.shouldHaveGeneratedBody(DEFAULT_LOADOUT_BODY)
+                        execution.scenario.shouldHaveBodyAfterGuidance(DEFAULT_LOADOUT_BODY)
                     }
 
                     then("it reports the backup path and the reason on stderr") {

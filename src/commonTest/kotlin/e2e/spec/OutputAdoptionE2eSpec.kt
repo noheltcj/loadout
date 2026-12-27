@@ -33,8 +33,8 @@ import e2e.support.secondFragmentContent
 import e2e.support.shouldContainInOutput
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveNoBackups
 import e2e.support.shouldHaveRecordedCurrentContentOf
 import io.kotest.matchers.nulls.shouldBeNull
@@ -95,7 +95,7 @@ class OutputAdoptionE2eSpec : E2eBehaviorSuite({
                     }
 
                     then("it leaves the output files unchanged") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
 
                     then("it keeps alpha as current") {
@@ -277,7 +277,10 @@ class OutputAdoptionE2eSpec : E2eBehaviorSuite({
                         )
 
                         then("it writes beta's composed body to docs/CLAUDE.md") {
-                            execution.scenario.shouldHaveGeneratedBody(secondFragmentContent, NESTED_CLAUDE_FILE_PATH)
+                            execution.scenario.shouldHaveBodyAfterGuidance(
+                                secondFragmentContent,
+                                NESTED_CLAUDE_FILE_PATH
+                            )
                         }
 
                         then("it marks beta as current") {
@@ -314,7 +317,7 @@ class OutputAdoptionE2eSpec : E2eBehaviorSuite({
                     val execution by memoizedAction("sync", "--adopt", "./CLAUDE.md", seed = claudeFileWasReplaced)
 
                     then("it replaces CLAUDE.md") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
                 }
 
@@ -322,7 +325,7 @@ class OutputAdoptionE2eSpec : E2eBehaviorSuite({
                     val execution by memoizedAction("sync", "--adopt", ".\\CLAUDE.md", seed = claudeFileWasReplaced)
 
                     then("it replaces CLAUDE.md") {
-                        execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
                 }
 

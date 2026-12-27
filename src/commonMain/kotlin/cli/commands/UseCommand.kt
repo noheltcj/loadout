@@ -1,8 +1,11 @@
 package cli.commands
 
+import cli.commands.extension.SuggestedCommand
 import cli.commands.extension.adoptOption
 import cli.commands.extension.echoLoadoutActivation
+import cli.commands.extension.echoLoadoutOutputPreview
 import cli.commands.extension.isComplete
+import cli.commands.extension.operand
 import cli.commands.extension.requireNoAdoptions
 import cli.echoError
 import com.github.ajalt.clikt.core.CliktCommand
@@ -44,13 +47,12 @@ class UseCommand(
         useLoadout(input).fold(
             onSuccess = { useResult ->
                 when (useResult) {
-                    is UseLoadoutResult.PrintedToStandardOutput -> echo(useResult.composedOutput.content)
+                    is UseLoadoutResult.PrintedToStandardOutput -> echoLoadoutOutputPreview(useResult.preview)
 
                     is UseLoadoutResult.Activated -> {
                         echoLoadoutActivation(
                             activation = useResult.activation,
-                            composedContentLength = useResult.composedOutput.content.length,
-                            retryArguments = listOf(COMMAND_NAME, loadoutName),
+                            retryCommand = SuggestedCommand(COMMAND_NAME, operand(loadoutName)),
                         )
                         if (!useResult.activation.isComplete) throw ProgramResult(1)
                     }

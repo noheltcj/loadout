@@ -21,8 +21,8 @@ import e2e.support.shouldContainInOutput
 import e2e.support.shouldContainInStderr
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveNoBackups
 import e2e.support.shouldHaveNoUnexpectedStderr
 import e2e.support.shouldHaveRepositoryDefaultLoadoutName
@@ -126,20 +126,6 @@ class RemoveE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("legacy fragment-removal syntax is used") {
-            action("loadout remove is run with a fragment path and --from") {
-                val execution by memoizedAction("remove", firstFragmentPath, "--from", "alpha")
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-
-                then("it rejects the unsupported --from option") {
-                    execution.result.shouldContainInOutput("--from")
-                }
-            }
-        }
-
         given("the target loadout is not current") {
             action("loadout remove is run") {
                 val execution by memoizedAction(
@@ -166,7 +152,7 @@ class RemoveE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it does not rewrite the existing generated files") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it reports that the loadout was removed") {
@@ -213,7 +199,7 @@ class RemoveE2eSpec : E2eBehaviorSuite({
                 }
 
                 then("it leaves the generated files untouched") {
-                    execution.scenario.shouldHaveGeneratedBody(firstFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                 }
 
                 then("it reports that the current selection was cleared") {
@@ -242,7 +228,7 @@ class RemoveE2eSpec : E2eBehaviorSuite({
                 val execution by memoizedAction("use", "beta", seed = currentLoadoutWasRemoved)
 
                 then("it replaces the generated files") {
-                    execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                 }
 
                 then("it creates no backup") {

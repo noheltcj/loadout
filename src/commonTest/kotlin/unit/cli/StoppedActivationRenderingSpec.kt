@@ -2,7 +2,9 @@
 
 package unit.cli
 
+import cli.commands.extension.SuggestedCommand
 import cli.commands.extension.echoStoppedActivation
+import cli.commands.extension.operand
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.testing.test
 import domain.entity.ChangeFailure
@@ -26,9 +28,11 @@ import domain.entity.RenderedOutput
 import domain.entity.RepositorySettings
 import domain.entity.RequestedOutputAction
 import domain.entity.error.LoadoutError
+import domain.guidance.GuidanceInjection
 import domain.policy.OutputFilePath
-import domain.policy.RepositorySettingsRepair
 import domain.policy.SettingsLayer
+import domain.policy.repairRepositorySettings
+import domain.settings.RepositorySettingsReading
 import domain.usecase.ActivationContext
 import domain.usecase.ConfigureGitIgnoreRulesResult
 import domain.usecase.LoadoutActivation
@@ -38,6 +42,7 @@ import domain.usecase.OutputFilesSubstitute
 import domain.usecase.RepositoryModeSelection
 import io.kotest.core.spec.style.BehaviorSpec
 import io.kotest.matchers.shouldBe
+import unit.policy.loadoutFileLocations
 
 private val agentsPath = OutputFilePath("AGENTS.md")
 private val claudePath = OutputFilePath("CLAUDE.md")
@@ -314,7 +319,8 @@ private fun StoppedCase.toActivation(): LoadoutActivation.Stopped =
     LoadoutActivation.Stopped(
         context =
         ActivationContext(
-            repositorySettings = RepositorySettingsRepair(RepositorySettings(), warnings = emptyList()),
+            repositorySettings =
+            RepositorySettingsReading.Readable(repairRepositorySettings(RepositorySettings(), loadoutFileLocations)),
             outputFiles =
             OutputFilesResolution(
                 outputFiles = listOf(agentsPath, claudePath),
@@ -325,7 +331,13 @@ private fun StoppedCase.toActivation(): LoadoutActivation.Stopped =
         ),
         plan =
         OutputPlan.Ready(
-            rendered = RenderedOutput("team", "Generated guidance", generatedDigest),
+            rendered = RenderedOutput(
+                "team",
+                fragmentCount = 1,
+                content = "Generated guidance",
+                digest = generatedDigest,
+                guidanceInjection = GuidanceInjection.Enabled
+            ),
             localState = LocalLoadoutStateReading.Readable(previousState),
             actions =
             OutputActions(
@@ -341,7 +353,7 @@ private class RenderingCommand(private val activation: LoadoutActivation.Stopped
     override fun run() {
         echoStoppedActivation(
             activation,
-            retryArguments = listOf("use", "team"),
+            retryCommand = SuggestedCommand("use", operand("team")),
             modeSelection = RepositoryModeSelection.Recorded,
         )
     }

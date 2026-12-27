@@ -5,87 +5,69 @@ package e2e.spec
 import e2e.support.E2eBehaviorSuite
 import e2e.support.action
 import e2e.support.shouldContainInOutput
+import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveExitCode
-import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 
 class ParserE2eSpec : E2eBehaviorSuite({
     context("parser spec") {
-        given("the parser receives an invalid subcommand") {
-            action("loadout is run with that invalid subcommand") {
-                val execution by memoizedAction("wat")
+        action("loadout is run with an invalid subcommand") {
+            val execution by memoizedAction("wat")
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
 
-                then("it outputs the parser error") {
-                    execution.result.shouldContainInOutput("no such subcommand")
-                }
+            then("it outputs the parser error") {
+                execution.result.shouldContainInOutput("no such subcommand")
+            }
 
-                then("it suggests help or usage") {
-                    execution.result.output.shouldContain("Usage:")
-                }
+            then("it suggests help or usage") {
+                execution.result.shouldContainInOutput("Usage:")
             }
         }
 
-        given("the parser receives the removed legacy add subcommand") {
-            action("loadout add is run") {
-                val execution by memoizedAction("add", "fragments/alpha.md", "--to", "alpha")
+        action("loadout is run with the misspelled subcommand synk") {
+            val execution by memoizedAction("synk")
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-
-                then("it outputs usage guidance for link") {
-                    execution.result.output.shouldContain("Usage: loadout fragment link")
-                }
-
-                then("it reports that the legacy add invocation is unsupported and points callers toward link") {
-                    execution.result.shouldContainInOutput("The 'add' subcommand has been replaced by 'link'")
-                }
+            then("it suggests sync") {
+                execution.result.shouldContainInOutput("Did you mean sync?")
             }
         }
 
-        given("the parser receives a removed top-level fragment command") {
-            action("loadout link is run") {
-                val execution by memoizedAction("link")
+        action("loadout is run with --help") {
+            val execution by memoizedAction("--help")
 
-                then("it rejects the removed compatibility alias") {
-                    execution.result.shouldContainInOutput("no such subcommand")
-                }
+            then("it shows how to add a fragment to a loadout") {
+                execution.result.shouldContainInStdout("loadout fragment link fragments/testing.md --to default\n")
+            }
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
+            then("it omits the removed commands") {
+                execution.result.stdout shouldNotContain Regex("(?m)^ +(add|link|unlink)\\b")
             }
         }
 
-        given("the parser receives a command without a required argument") {
-            action("loadout is run without that required argument") {
-                val execution by memoizedAction("use")
+        action("loadout use is run without a loadout name") {
+            val execution by memoizedAction("use")
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
 
-                then("it outputs usage guidance") {
-                    execution.result.output.shouldContain("Usage:")
-                }
+            then("it outputs usage guidance") {
+                execution.result.shouldContainInOutput("Usage:")
             }
         }
 
-        given("the parser receives an invalid mode value") {
-            action("loadout init is run with that invalid mode value") {
-                val execution by memoizedAction("init", "--mode", "invalid")
+        action("loadout init is run with an invalid --mode value") {
+            val execution by memoizedAction("init", "--mode", "invalid")
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
 
-                then("it outputs the allowed mode values") {
-                    execution.result.output.shouldContain("SHARED")
-                    execution.result.output.shouldContain("LOCAL")
-                }
+            then("it outputs the allowed mode values") {
+                execution.result.shouldContainInOutput("SHARED, LOCAL")
             }
         }
     }

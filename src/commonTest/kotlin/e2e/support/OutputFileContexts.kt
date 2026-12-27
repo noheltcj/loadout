@@ -4,10 +4,23 @@ import cli.Constants
 
 private const val SUBMODULE_SOURCE_DIRECTORY = "submodule-source"
 private const val REGULAR_FILE_MODE = "100644"
+private const val SUGGESTED_COMMAND_INDENT = "  "
 
 /** Links the path without creating or changing the file. */
 fun E2eScenario.givenAnotherLoadoutLinksFragment(fragmentPath: String) {
     seedLoadout(name = "team", fragments = listOf(fragmentPath))
+}
+
+fun E2eScenario.givenInitAdoptedOutputFiles(vararg paths: String) {
+    val result = requireSetupCommand("init", *paths.flatMap { path -> listOf("--adopt", path) }.toTypedArray())
+    commandsSuggestedAfterAdoption =
+        result.stderr
+            .lines()
+            .filter { line -> line.startsWith(SUGGESTED_COMMAND_INDENT) }
+            .map(String::trim)
+    check(commandsSuggestedAfterAdoption.isNotEmpty()) {
+        "Expected init to suggest commands after it adopted ${paths.joinToString()}:\n${result.output}"
+    }
 }
 
 fun E2eScenario.givenGitIndexUsesVersion4() {

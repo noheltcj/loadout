@@ -31,27 +31,26 @@ fun validateRepositorySettings(
     }
 
 data class RepositorySettingsRepair(
+    /** The values as saved, which may be invalid. */
+    val configuredSettings: RepositorySettings,
     val settings: RepositorySettings,
-    val warnings: List<RepositorySettingsRepairWarning>,
+    val warnings: List<RepositorySettingsRepairWarning.OfReadableSettings>,
 ) {
     val fragmentsHome: FragmentsHomeReading
         get() =
-            when {
-                warnings.reportUnreadableSettings -> FragmentsHomeReading.Unknown
-                warnings.any { it is RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored } ->
-                    FragmentsHomeReading.Unknown
-
-                else -> FragmentsHomeReading.Known(settings.fragmentsHome)
+            if (warnings.any { it is RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored }) {
+                FragmentsHomeReading.Unknown
+            } else {
+                FragmentsHomeReading.Known(settings.fragmentsHome)
             }
 
     val outputFiles: OutputFilesReading
         get() {
             val listIsUnknown =
-                warnings.reportUnreadableSettings ||
-                    warnings.any { warning ->
-                        warning is RepositorySettingsRepairWarning.InvalidOutputFileIgnored ||
-                            warning is RepositorySettingsRepairWarning.EmptyOutputFileListIgnored
-                    }
+                warnings.any { warning ->
+                    warning is RepositorySettingsRepairWarning.InvalidOutputFileIgnored ||
+                        warning is RepositorySettingsRepairWarning.EmptyOutputFileListIgnored
+                }
 
             return if (listIsUnknown) {
                 readUnknownOutputFiles(settings.outputFiles, layerToRepair = SettingsLayer.Repository)
@@ -68,50 +67,62 @@ sealed interface FragmentsHomeReading {
     data object Unknown : FragmentsHomeReading
 }
 
-val List<RepositorySettingsRepairWarning>.reportUnreadableSettings: Boolean
-    get() = any { warning -> warning is RepositorySettingsRepairWarning.UnreadableSettingsIgnored }
+val FragmentsHomeReading.pathOrDefault: String
+    get() =
+        when (this) {
+            is FragmentsHomeReading.Known -> path
+            FragmentsHomeReading.Unknown -> RepositorySettings.DEFAULT_FRAGMENTS_HOME
+        }
+
+/** Generated files name the fragments home. No other invalid value changes their text. */
+val RepositorySettingsRepairWarning.affectsGeneratedText: Boolean
+    get() =
+        this is RepositorySettingsRepairWarning.UnreadableSettingsIgnored ||
+            this is RepositorySettingsRepairWarning.InvalidFragmentsHomeIgnored
 
 sealed interface RepositorySettingsRepairWarning {
+    sealed interface OfReadableSettings : RepositorySettingsRepairWarning
+
     data class UnreadableSettingsIgnored(
         val error: LoadoutError.RepairableRepositorySettingsError,
     ) : RepositorySettingsRepairWarning
 
     data class UnreadableSettingsReplaced(
         val error: LoadoutError.RepairableRepositorySettingsError,
-    ) : RepositorySettingsRepairWarning
+    ) : OfReadableSettings
 
-    data class InvalidFragmentsHomeIgnored(val invalidFragmentsHome: String) : RepositorySettingsRepairWarning
+    data class InvalidFragmentsHomeIgnored(val invalidFragmentsHome: String) : OfReadableSettings
 
-    data class InvalidFragmentsHomeReplaced(val invalidFragmentsHome: String) : RepositorySettingsRepairWarning
+    data class InvalidFragmentsHomeReplaced(val invalidFragmentsHome: String) : OfReadableSettings
 
-    data class InvalidTrustedHostIgnored(val invalidHost: String) : RepositorySettingsRepairWarning
+    data class InvalidTrustedHostIgnored(val invalidHost: String) : OfReadableSettings
 
-    data class InvalidTrustedHostRemoved(val invalidHost: String) : RepositorySettingsRepairWarning
+    data class InvalidTrustedHostRemoved(val invalidHost: String) : OfReadableSettings
 
-    data class InvalidCopyLimitIgnored(val invalidMaximumBytes: Int) : RepositorySettingsRepairWarning
+    data class InvalidCopyLimitIgnored(val invalidMaximumBytes: Int) : OfReadableSettings
 
-    data class InvalidCopyLimitReplaced(val invalidMaximumBytes: Int) : RepositorySettingsRepairWarning
+    data class InvalidCopyLimitReplaced(val invalidMaximumBytes: Int) : OfReadableSettings
 
-    data object EmptyOutputFileListIgnored : RepositorySettingsRepairWarning
+    data object EmptyOutputFileListIgnored : OfReadableSettings
 
-    data object EmptyOutputFileListRemoved : RepositorySettingsRepairWarning
+    data object EmptyOutputFileListRemoved : OfReadableSettings
 
     data class InvalidOutputFileIgnored(
         val invalidOutputFile: String,
         val error: LoadoutError.ValidationError,
-    ) : RepositorySettingsRepairWarning
+    ) : OfReadableSettings
 
     data class InvalidOutputFileRemoved(
         val invalidOutputFile: String,
         val error: LoadoutError.ValidationError,
-    ) : RepositorySettingsRepairWarning
+    ) : OfReadableSettings
 }
 
 fun repairRepositorySettings(
     settings: RepositorySettings,
     loadoutFileLocations: LoadoutFileLocations,
 ): RepositorySettingsRepair {
-    val warnings = mutableListOf<RepositorySettingsRepairWarning>()
+    val warnings = mutableListOf<RepositorySettingsRepairWarning.OfReadableSettings>()
     val fragmentsHome =
         validateFragmentsHome(settings.fragmentsHome).fold(
             onSuccess = { it.value },
@@ -158,6 +169,7 @@ fun repairRepositorySettings(
         }
 
     return RepositorySettingsRepair(
+        configuredSettings = settings,
         settings =
         settings.copy(
             fragmentsHome = fragmentsHome,

@@ -2,6 +2,7 @@ package domain.usecase
 
 import domain.entity.OutputPlan
 import domain.entity.OutputPlanApplication
+import domain.policy.pathOrDefault
 
 data class CompleteLoadoutActivationInput(
     val context: ActivationContext,
@@ -18,7 +19,7 @@ class CompleteLoadoutActivationUseCase(
         val context = input.context
         val plan = input.plan
         val application =
-            applyOutputPlan(ApplyOutputPlanInput(plan, context.repositorySettings.settings.fragmentsHome))
+            applyOutputPlan(ApplyOutputPlanInput(plan, context.repositorySettings.fragmentsHome.pathOrDefault))
         val ignoreRules =
             configureGitIgnoreRules(
                 ConfigureGitIgnoreRulesInput(

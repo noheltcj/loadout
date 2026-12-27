@@ -16,8 +16,8 @@ import e2e.support.givenTwoValidLoadoutsExist
 import e2e.support.secondFragmentContent
 import e2e.support.secondFragmentPath
 import e2e.support.shouldHaveActiveLoadoutName
+import e2e.support.shouldHaveBodyAfterGuidance
 import e2e.support.shouldHaveExitCode
-import e2e.support.shouldHaveGeneratedBody
 import e2e.support.shouldHaveGeneratedFiles
 import e2e.support.shouldHaveLoadoutFragments
 import e2e.support.shouldHaveRepositoryDefaultLoadoutName
@@ -73,7 +73,7 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
 
                     then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md for that new loadout") {
                         execution.scenario.shouldHaveGeneratedFiles()
-                        execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                        execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                     }
                 }
             }
@@ -94,7 +94,7 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
 
                 then("it rewrites CLAUDE.md, AGENTS.md, and GEMINI.md for the new loadout") {
                     execution.scenario.shouldHaveGeneratedFiles()
-                    execution.scenario.shouldHaveGeneratedBody(secondFragmentContent)
+                    execution.scenario.shouldHaveBodyAfterGuidance(secondFragmentContent)
                 }
 
                 then("it records the new current loadout") {
@@ -120,7 +120,7 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
 
                 then("it rewrites CLAUDE.md, AGENTS.md, and GEMINI.md with the added fragment content") {
                     execution.scenario.shouldHaveGeneratedFiles()
-                    execution.scenario.shouldHaveGeneratedBody("$firstFragmentContent\n\n$secondFragmentContent")
+                    execution.scenario.shouldHaveBodyAfterGuidance("$firstFragmentContent\n\n$secondFragmentContent")
                 }
 
                 then("the next command exits with result 0") {
@@ -216,7 +216,7 @@ class WorkflowE2eSpec : E2eBehaviorSuite({
 
                     then("it generates CLAUDE.md, AGENTS.md, and GEMINI.md from the customized clone") {
                         execution.scenario.shouldHaveGeneratedFiles()
-                        execution.scenario.shouldHaveGeneratedBody(
+                        execution.scenario.shouldHaveBodyAfterGuidance(
                             "$firstFragmentContent\n\n$secondFragmentContent\n\n$thirdFragmentContent"
                         )
                     }

@@ -7,15 +7,15 @@ import domain.entity.managedOutputs
 import domain.policy.FragmentsHomeReading
 import domain.policy.OutputFilePath
 import domain.policy.OutputFilesReading
-import domain.policy.RepositorySettingsRepair
 import domain.policy.SettingsLayer
 import domain.policy.UserSettingsRepair
 import domain.policy.UserSettingsRepairWarning
+import domain.policy.pathOrDefault
 import domain.policy.readKnownOutputFiles
 import domain.policy.repairUserSettings
 import domain.policy.repairUserSettingsForRepository
 import domain.repository.LocalLoadoutStateRepository
-import domain.repository.UserSettingsRepository
+import domain.settings.EffectiveSettings
 
 private val builtInOutputFiles = listOf("CLAUDE.md", "AGENTS.md", "GEMINI.md").map(::OutputFilePath)
 
@@ -62,20 +62,19 @@ sealed interface OutputFilesSubstitute {
  * a file the user still wants.
  */
 class ResolveOutputFilesUseCase(
-    private val userSettingsRepository: UserSettingsRepository,
     private val localLoadoutStateRepository: LocalLoadoutStateRepository,
     private val loadoutFileLocations: LoadoutFileLocations,
 ) {
     operator fun invoke(
-        repositorySettings: RepositorySettingsRepair,
+        settings: EffectiveSettings,
         localState: LocalLoadoutStateReading = localLoadoutStateRepository.loadLocalState(),
     ): OutputFilesResolution {
-        val userSettingsFile = userSettingsRepository.loadUserSettings()
+        val (repositorySettings, userSettingsFile) = settings
         val userSettings =
             repairUserSettingsForRepository(
                 file = userSettingsFile,
                 loadoutFileLocations = loadoutFileLocations,
-                fragmentsHome = repositorySettings.settings.fragmentsHome,
+                fragmentsHome = repositorySettings.fragmentsHome.pathOrDefault,
             )
         val (outputFiles, source) =
             chooseOutputFiles(

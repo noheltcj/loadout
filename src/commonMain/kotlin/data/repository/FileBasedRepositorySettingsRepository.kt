@@ -5,6 +5,7 @@ import data.filesystem.rejectUnresolvableLink
 import data.serialization.JsonSerializer
 import domain.entity.RepositorySettings
 import domain.entity.error.LoadoutError
+import domain.entity.error.LoadoutError.RepairableRepositorySettingsError
 import domain.entity.packaging.Result
 import domain.repository.FileMutationRepository
 import domain.repository.FileQueryRepository
@@ -16,18 +17,18 @@ class FileBasedRepositorySettingsRepository(
     private val serializer: JsonSerializer,
     private val repositorySettingsFile: String,
 ) : RepositorySettingsRepository {
-    override fun loadRepositorySettings(): Result<RepositorySettings, LoadoutError> =
+    override fun loadRepositorySettings(): Result<RepositorySettings, RepairableRepositorySettingsError> =
         if (fileQueryRepository.isCertainlyAbsent(repositorySettingsFile)) {
             Result.Success(RepositorySettings())
         } else {
             fileQueryRepository
                 .readFile(repositorySettingsFile)
-                .mapError<LoadoutError> { LoadoutError.RepairableRepositorySettingsError(it.message, it.cause) }
+                .mapError { RepairableRepositorySettingsError(it.message, it.cause) }
                 .flatMap { content ->
                     serializer
                         .deserialize(content, RepositorySettings.serializer())
-                        .mapError<LoadoutError> {
-                            LoadoutError.RepairableRepositorySettingsError(
+                        .mapError {
+                            RepairableRepositorySettingsError(
                                 "Failed to parse repository settings: ${it.message?.lineSequence()?.first()}",
                                 it
                             )
