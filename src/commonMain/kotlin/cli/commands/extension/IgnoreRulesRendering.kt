@@ -48,6 +48,9 @@ private fun LoadoutError.describeRepair(
         is LoadoutError.UnresolvableSymbolicLink ->
             describeRepair("Repair or remove the link", retryCommand, modeSelection)
 
+        is LoadoutError.UntrustedRepositoryRoot ->
+            describeRepair(UNTRUSTED_REPOSITORY_ROOT_REPAIR, retryCommand, modeSelection)
+
         is LoadoutError.MalformedGitExcludeSections -> {
             val restoreMode =
                 when (modeSelection) {

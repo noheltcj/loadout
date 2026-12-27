@@ -4,6 +4,7 @@ package e2e.spec
 
 import cli.Constants
 import domain.entity.RepositorySettings
+import e2e.support.COMMITTED_BARE_REPOSITORY_PATH
 import e2e.support.E2eBehaviorSuite
 import e2e.support.POST_CHECKOUT_REGISTRATION_NAME
 import e2e.support.ScenarioSeed
@@ -14,6 +15,7 @@ import e2e.support.bodyAfterGuidance
 import e2e.support.claudeFilePath
 import e2e.support.firstFragmentContent
 import e2e.support.freshClonePath
+import e2e.support.givenCommittedBareRepositoryClaimsTheFilesystem
 import e2e.support.givenConflictBlocked
 import e2e.support.givenExistingLoadoutsAlreadyExistBeforeInit
 import e2e.support.givenFileExistsOutsideWorkspace
@@ -738,6 +740,28 @@ class InitE2eSpec : E2eBehaviorSuite({
 
                 then("it leaves the tracked hooks visible to git status") {
                     execution.scenario.shouldBeVisibleToGitStatus(postCheckoutHookPath)
+                }
+            }
+
+            given("a committed directory shaped like a bare repository") {
+                val committedBareRepository: ScenarioSeed =
+                    isolatedGitRepository.andThen { givenCommittedBareRepositoryClaimsTheFilesystem() }
+
+                action("loadout init is run in that directory") {
+                    val execution by memoizedCapturedExecution(
+                        seed = committedBareRepository,
+                        capture = { listWorkspaceEntries() },
+                    ) { _ ->
+                        runCommand("init", workingDirectory = workspacePath(COMMITTED_BARE_REPOSITORY_PATH))
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
+
+                    then("it writes no files") {
+                        execution.scenario.listWorkspaceEntries() shouldBe execution.captured
+                    }
                 }
             }
 

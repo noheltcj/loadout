@@ -24,7 +24,7 @@ class UseCommand(
 ) : CliktCommand(
     name = COMMAND_NAME,
 ),
-    ReportsOutputFiles {
+    SkipsPostCommandSyncCheck {
     override fun help(context: Context): String = "Switch to and compose a loadout"
 
     private val loadoutName by argument("name", help = "Name of the loadout to use")

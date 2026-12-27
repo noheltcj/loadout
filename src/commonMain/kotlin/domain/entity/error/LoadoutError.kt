@@ -128,6 +128,11 @@ sealed interface LoadoutError {
         override val message: String = "'$command' failed: $detail"
     }
 
+    data class UntrustedRepositoryRoot(val root: String) : LoadoutError {
+        override val message: String =
+            "Git reports $root as the root of this repository, but it is not the closest directory with a .git entry"
+    }
+
     /**
      * Warnings explain why a configured path may be missing from the output list.
      * If Loadout can't determine the list, [layerToRepair] identifies the settings to fix.

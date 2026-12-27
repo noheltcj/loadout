@@ -22,9 +22,12 @@ import com.github.ajalt.clikt.parameters.types.int
 import domain.entity.RepositorySettings
 import domain.entity.UserSettingsFile
 import domain.entity.error.LoadoutError
+import domain.entity.packaging.NonEmptyList
 import domain.guidance.GuidanceInjection
 import domain.guidance.GuidanceInjectionReading
+import domain.guidance.ReadingHint
 import domain.guidance.guidanceInjection
+import domain.guidance.readingHint
 import domain.policy.FragmentsHomeReading
 import domain.policy.OutputFilesReading
 import domain.policy.RepositorySettingsRepairWarning
@@ -52,6 +55,7 @@ private const val FRAGMENTS_HOME_OPTION = "--fragments-home"
 private const val TRUST_FRAGMENT_HOST_OPTION = "--trust-fragment-host"
 private const val UNTRUST_FRAGMENT_HOST_OPTION = "--untrust-fragment-host"
 private const val MAXIMUM_FRAGMENT_BYTES_OPTION = "--maximum-fragment-bytes"
+private const val INDEXED_DOCS_OPTION = "--indexed-docs"
 private const val UNKNOWN_SETTING = "unknown"
 private const val ENABLED_SETTING = "on"
 private const val DISABLED_SETTING = "off"
@@ -115,6 +119,13 @@ class ConfigCommand(
                 "Turning it off in either the repository or your personal settings omits it"
         )
 
+    private val indexedDocs by option(INDEXED_DOCS_OPTION)
+        .choice(ENABLED_SETTING to true, DISABLED_SETTING to false)
+        .help(
+            "Turn the hint about reading indexed documents on or off. " +
+                "It is part of the usage guidance. 'loadout read' works the same either way"
+        )
+
     override fun run() {
         if (user) {
             runForUser()
@@ -142,6 +153,7 @@ class ConfigCommand(
                 outputFiles?.let(RepositorySettingsUpdateInput::OutputFiles),
                 RepositorySettingsUpdateInput.UnsetOutputFiles.takeIf { unsetOutputFiles },
                 injectGuidance?.let(RepositorySettingsUpdateInput::InjectGuidance),
+                indexedDocs?.let(RepositorySettingsUpdateInput::IndexedDocs),
             )
 
         if (requestedUpdates.size > 1) {
@@ -238,6 +250,7 @@ class ConfigCommand(
             TRUST_FRAGMENT_HOST_OPTION.takeIf { trustedFragmentSourceHost != null },
             UNTRUST_FRAGMENT_HOST_OPTION.takeIf { untrustedFragmentSourceHost != null },
             MAXIMUM_FRAGMENT_BYTES_OPTION.takeIf { maximumFragmentCopyBytes != null },
+            INDEXED_DOCS_OPTION.takeIf { indexedDocs != null },
         )
 
     private fun echoRepositorySettings(reading: RepositorySettingsReading) {
@@ -264,6 +277,7 @@ class ConfigCommand(
         echoSettingsFallbacks(outputFiles.source, guidanceInjection)
         echo("Output files: ${outputFiles.outputFiles.describe()} (${outputFiles.source.describe()})")
         echo("Injected guidance: ${guidanceInjection.describe()}")
+        echo("Reading hint: ${settings.readingHint.describe()}")
     }
 
     private fun echoUserSettings(userSettings: LocatedUserSettings) {
@@ -343,8 +357,24 @@ private fun GuidanceInjection.describe(): String =
             "$DISABLED_SETTING ($responsibleSettings)"
         }
 
-        is GuidanceInjection.Unknown -> "$UNKNOWN_SETTING (could not read ${unreadableLayers.toList().describe()})"
+        is GuidanceInjection.Unknown -> describeUnreadable(unreadableLayers)
     }
+
+private fun ReadingHint.describe(): String =
+    when (this) {
+        ReadingHint.Included -> ENABLED_SETTING
+        ReadingHint.IndexedDocsOff -> "$DISABLED_SETTING (indexed documents are off)"
+        is ReadingHint.Suppressed -> {
+            val suppressingSettings = suppressedBy.toList().describe(repositoryLayer = "the repository settings")
+
+            "$DISABLED_SETTING ($suppressingSettings turn injected guidance off)"
+        }
+
+        is ReadingHint.Unknown -> describeUnreadable(unreadableLayers)
+    }
+
+private fun describeUnreadable(layers: NonEmptyList<SettingsLayer>): String =
+    "$UNKNOWN_SETTING (could not read ${layers.toList().describe()})"
 
 private fun GuidanceInjectionReading.describe(): String =
     when (this) {

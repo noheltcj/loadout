@@ -1,9 +1,12 @@
 package cli
 
+import cli.commands.extension.UNTRUSTED_REPOSITORY_ROOT_REPAIR
 import cli.commands.extension.echoRepositorySettingsWarnings
 import cli.commands.extension.echoUserSettingsWarnings
+import cli.commands.read.describeRecovery
 import com.github.ajalt.clikt.core.CliktCommand
 import domain.entity.error.LoadoutError
+import domain.entity.error.ReadingError
 import domain.policy.SettingsLayer
 
 fun CliktCommand.echoError(
@@ -39,5 +42,7 @@ private fun LoadoutError.remediation(): String? =
             }
 
         is LoadoutError.UnreadableLocalState -> "Run 'loadout use <name>' to choose a loadout."
+        is LoadoutError.UntrustedRepositoryRoot -> "$UNTRUSTED_REPOSITORY_ROOT_REPAIR, and then run the command again."
+        is ReadingError -> describeRecovery()
         else -> null
     }

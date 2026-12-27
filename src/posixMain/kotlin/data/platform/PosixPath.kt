@@ -1,6 +1,7 @@
 package data.platform
 
 import domain.entity.PathEntry
+import domain.policy.resolveDotSegments
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.UnsafeNumber
 import kotlinx.cinterop.alloc
@@ -59,3 +60,8 @@ internal actual fun platformCanonicalPath(path: String): String? {
         free(resolved)
     }
 }
+
+internal actual fun platformAbsolutePathOrNull(path: String): String? =
+    if (path.startsWith('/')) "/" + resolveDotSegments(path, isAbsolute = true).joinToString("/") else null
+
+internal actual fun platformForwardSlashPath(path: String): String = path

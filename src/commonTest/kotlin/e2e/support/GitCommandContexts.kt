@@ -19,6 +19,16 @@ fun E2eScenario.givenGitDoesNotSupportNamedHooks() {
     givenGitSubcommandExits("hook", status = GIT_USAGE_STATUS, message = "error: unknown subcommand: \\`list'")
 }
 
+/** Git before 2.38 ignores `safe.bareRepository`. */
+fun E2eScenario.givenGitAcceptsEveryBareRepository() {
+    givenGitIsWrapped(
+        wrapperDirectory = "path-with-permissive-git",
+        script = """
+            [ "${'$'}1 ${'$'}2" = "-c safe.bareRepository=explicit" ] && shift 2
+        """.trimIndent(),
+    )
+}
+
 fun E2eScenario.givenGlobalGitConfig(content: String) {
     useGlobalGitConfig(givenFileExistsOutsideWorkspace(relativePath = "global.gitconfig", content = content))
 }
@@ -28,21 +38,28 @@ private fun E2eScenario.givenGitSubcommandExits(
     status: Int,
     message: String,
 ) {
-    val wrapperDirectory = "path-with-failing-git-$subcommand"
+    givenGitIsWrapped(
+        wrapperDirectory = "path-with-failing-git-$subcommand",
+        script = """
+            for argument in "${'$'}@"; do
+              if [ "${'$'}argument" = "$subcommand" ]; then
+                echo "$message" >&2
+                exit $status
+              fi
+            done
+        """.trimIndent(),
+    )
+}
+
+/** Runs [script] before handing the remaining arguments to the real Git. */
+private fun E2eScenario.givenGitIsWrapped(
+    wrapperDirectory: String,
+    script: String,
+) {
     val wrapperPath =
         givenFileExistsOutsideWorkspace(
             relativePath = "$wrapperDirectory/git",
-            content = """
-                #!/bin/sh
-                for argument in "${'$'}@"; do
-                  if [ "${'$'}argument" = "$subcommand" ]; then
-                    echo "$message" >&2
-                    exit $status
-                  fi
-                done
-                PATH=${'$'}{PATH#*:}
-                exec git "${'$'}@"
-            """.trimIndent() + "\n",
+            content = "#!/bin/sh\n$script\nPATH=\${PATH#*:}\nexec git \"\$@\"\n",
         )
     setExecutable(wrapperPath)
     prependToCommandPath(homePath(wrapperDirectory))

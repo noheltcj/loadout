@@ -13,6 +13,7 @@ import cli.commands.ReplacementCommand
 import cli.commands.SyncCommand
 import cli.commands.UnlinkCommand
 import cli.commands.UseCommand
+import cli.commands.read.ReadCommand
 import cli.di.ApplicationScope
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.subcommands
@@ -56,5 +57,6 @@ fun createLoadoutCommand(applicationScope: ApplicationScope): CliktCommand =
             resolveOutputFiles = applicationScope.resolveOutputFiles,
             getUserSettings = applicationScope.getUserSettings,
             updateUserSettings = applicationScope.updateUserSettings
-        )
+        ),
+        ReadCommand(readText = applicationScope.readText)
     )

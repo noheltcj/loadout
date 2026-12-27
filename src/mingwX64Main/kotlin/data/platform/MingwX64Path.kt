@@ -1,6 +1,9 @@
 package data.platform
 
 import domain.entity.PathEntry
+import domain.policy.isAbsolutePath
+import domain.policy.normalizePathLexically
+import domain.policy.normalizePathSeparators
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.allocArray
 import kotlinx.cinterop.memScoped
@@ -75,11 +78,16 @@ internal actual fun platformCanonicalPath(path: String): String? =
             if (length == 0u || length >= WINDOWS_MAX_PATH_LENGTH.toUInt()) {
                 null
             } else {
-                buffer.toKString()
+                plainWindowsPath(buffer.toKString())
             }
         } finally {
             CloseHandle(handle)
         }
     }
+
+internal actual fun platformAbsolutePathOrNull(path: String): String? =
+    if (isAbsolutePath(path)) normalizePathLexically(path) else null
+
+internal actual fun platformForwardSlashPath(path: String): String = normalizePathSeparators(path)
 
 internal const val WINDOWS_MAX_PATH_LENGTH = 32_768

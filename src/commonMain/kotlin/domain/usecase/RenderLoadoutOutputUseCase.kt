@@ -4,8 +4,10 @@ import domain.entity.ComposedOutput
 import domain.entity.RenderedOutput
 import domain.guidance.GuidanceInjection
 import domain.guidance.InjectedGuidanceInput
+import domain.guidance.ReadingHint
 import domain.guidance.composeInjectedGuidance
 import domain.guidance.guidanceInjection
+import domain.guidance.readingHint
 import domain.policy.GENERATED_OUTPUT_HEADER
 import domain.repository.FileDigestRepository
 import domain.settings.EffectiveSettings
@@ -48,6 +50,7 @@ class RenderLoadoutOutputUseCase(
                     InjectedGuidanceInput(
                         loadoutName = input.composedOutput.loadoutName,
                         fragmentsHome = input.settings.repositorySettings.fragmentsHome,
+                        indexedDocs = input.settings.readingHint == ReadingHint.Included,
                     )
                 )
 

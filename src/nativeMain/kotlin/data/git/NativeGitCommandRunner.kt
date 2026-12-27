@@ -11,7 +11,7 @@ class NativeGitCommandRunner : GitCommandRunner {
         when (
             val result =
                 platformRunProcess(
-                    arguments = listOf("git") + arguments,
+                    arguments = listOf("git", "-c", REFUSE_BARE_REPOSITORIES) + arguments,
                     workingDirectory = workingDirectory,
                     removedEnvironmentVariables = REPOSITORY_SELECTING_VARIABLES + PATHSPEC_VARIABLES,
                 )
@@ -26,6 +26,9 @@ class NativeGitCommandRunner : GitCommandRunner {
             is ChildProcessResult.NotStarted -> GitCommandResult.NotStarted(result.reason)
         }
 }
+
+/** Committed files can form a bare repository, and its configuration can name any directory as the worktree. */
+private const val REFUSE_BARE_REPOSITORIES = "safe.bareRepository=explicit"
 
 /** Git passes these variables to hooks. They can override the repository selected by the working directory. */
 private val REPOSITORY_SELECTING_VARIABLES =

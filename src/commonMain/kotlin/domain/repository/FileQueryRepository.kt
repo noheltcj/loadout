@@ -26,7 +26,11 @@ interface FileQueryRepository {
         secondPath: String,
     ): Boolean
 
+    /** Follows symbolic links. Uses `/` separators. */
     fun canonicalPath(path: String): Result<String, LoadoutError>
+
+    /** Resolves `.` and `..` without following the symbolic links in [path]. Uses `/` separators. */
+    fun absolutePath(path: String): Result<String, LoadoutError>
 
     /** Includes dangling symlinks so callers can distinguish missing files from unreadable ones. */
     fun listFiles(

@@ -12,7 +12,7 @@ import domain.repository.EnvironmentRepository
 
 actual fun provideFileRepositories(): FileRepositories {
     val repository = NativeFileRepository()
-    return FileRepositories(query = repository, mutation = repository, pathResolver = repository)
+    return FileRepositories(query = repository, mutation = repository)
 }
 
 actual fun provideEnvironmentRepository(): EnvironmentRepository = NativeEnvironmentRepository()

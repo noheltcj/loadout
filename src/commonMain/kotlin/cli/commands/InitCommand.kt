@@ -44,7 +44,7 @@ class InitCommand(
 ) : CliktCommand(
     name = COMMAND_NAME,
 ),
-    ReportsOutputFiles {
+    SkipsPostCommandSyncCheck {
     override fun help(context: Context): String =
         "Generate agent files and set up Git ignore rules and hooks for this workspace"
 
