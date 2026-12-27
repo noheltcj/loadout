@@ -1,0 +1,29 @@
+package = data.platform.filelock
+---
+#include <errno.h>
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+/*
+ * Returns the locked descriptor or a negative errno. Exclusive locks on Linux NFS need a writable descriptor.
+ * The read-only fallback lets users lock files created by someone else. Reject symlinks to avoid changing
+ * permissions on the target.
+ */
+static int loadout_try_lock(const char *path) {
+    int descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0664);
+    if (descriptor < 0 && (errno == EACCES || errno == EROFS)) {
+        descriptor = open(path, O_RDONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0664);
+    }
+    if (descriptor < 0) return -errno;
+
+    /* Undo the creator's umask for other users. Only the owner can do this, so failure is expected. */
+    (void)fchmod(descriptor, 0664);
+
+    if (flock(descriptor, LOCK_EX | LOCK_NB) == 0) return descriptor;
+
+    int reason = errno;
+    close(descriptor);
+    return -reason;
+}

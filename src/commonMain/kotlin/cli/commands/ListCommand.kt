@@ -21,8 +21,6 @@ class ListCommand(
         .flag(default = false)
         .help("Enable verbose output")
 
-    // TODO: Inherit global --config option from main CLI
-
     override fun run() {
         listLoadouts().fold(
             onSuccess = { loadouts ->

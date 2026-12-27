@@ -5,9 +5,11 @@ package e2e.spec
 import e2e.support.E2eBehaviorSuite
 import e2e.support.ScenarioSeed
 import e2e.support.action
+import e2e.support.andThen
 import e2e.support.firstFragmentPath
-import e2e.support.givenConfigPointsAtDeletedLoadout
-import e2e.support.givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition
+import e2e.support.givenCurrentLoadoutFragmentWasChanged
+import e2e.support.givenCurrentLoadoutIsSet
+import e2e.support.givenLoadoutDefinitionWasDeleted
 import e2e.support.givenTwoValidLoadoutsExist
 import e2e.support.shouldContainInStdout
 import e2e.support.shouldHaveExitCode
@@ -17,17 +19,15 @@ import io.kotest.matchers.string.shouldContain
 
 class ListE2eSpec : E2eBehaviorSuite({
     context("loadout list spec") {
-        given("no loadouts exist") {
-            action("loadout list is run") {
-                val execution by memoizedAction("list")
+        action("loadout list is run") {
+            val execution by memoizedAction("list")
 
-                then("it outputs the empty-state message") {
-                    execution.result.stdout.shouldContain("No loadouts found.")
-                }
+            then("it outputs the empty-state message") {
+                execution.result.stdout.shouldContain("No loadouts found.")
+            }
 
-                then("it exits with result 0") {
-                    execution.result.shouldHaveExitCode(0)
-                }
+            then("it exits with result 0") {
+                execution.result.shouldHaveExitCode(0)
             }
         }
 
@@ -59,39 +59,68 @@ class ListE2eSpec : E2eBehaviorSuite({
                     execution.result.stdout.shouldContain(firstFragmentPath)
                 }
             }
-        }
 
-        given("the current loadout fragments have changed since the last composition") {
-            action("loadout list is run") {
-                val execution by memoizedAction(
-                    "list",
-                    seed = {
-                        givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition(name = "alpha")
+            given("another loadout has a name that starts with a hyphen") {
+                val loadoutNameStartsWithHyphen: ScenarioSeed =
+                    loadoutsExist.andThen {
+                        seedLoadout("-gamma")
                     }
-                )
 
-                then("it warns after listing loadouts") {
-                    execution.result.stdout.shouldContain("Available loadouts:")
-                    execution.result.shouldHaveStaleWarning()
+                action("loadout list is run") {
+                    val execution by memoizedAction("list", seed = loadoutNameStartsWithHyphen)
+
+                    then("it reports the loadout file and the name rule") {
+                        execution.result.stderr shouldContain
+                            Regex("Invalid loadout \\.loadouts/-gamma\\.json: .*must not start with a hyphen")
+                    }
+
+                    then("it exits with result 1") {
+                        execution.result.shouldHaveExitCode(1)
+                    }
                 }
             }
         }
 
-        given("the config points at a deleted loadout") {
-            action("loadout list is run") {
-                val execution by memoizedAction(
-                    "list",
-                    seed = {
-                        givenConfigPointsAtDeletedLoadout(name = "alpha")
+        given("a current loadout is set") {
+            val currentLoadoutIsSet: ScenarioSeed = {
+                givenCurrentLoadoutIsSet(name = "alpha")
+            }
+
+            given("its fragment has changed since the last composition") {
+                val fragmentWasChanged: ScenarioSeed =
+                    currentLoadoutIsSet.andThen {
+                        givenCurrentLoadoutFragmentWasChanged()
                     }
-                )
 
-                then("it exits with result 0") {
-                    execution.result.shouldHaveExitCode(0)
+                action("loadout list is run") {
+                    val execution by memoizedAction("list", seed = fragmentWasChanged)
+
+                    then("it lists the available loadouts") {
+                        execution.result.stdout.shouldContain("Available loadouts:")
+                    }
+
+                    then("it warns that the current loadout is not synchronized") {
+                        execution.result.shouldHaveStaleWarning()
+                    }
                 }
+            }
 
-                then("it does not emit a misleading synchronization warning for a loadout that no longer exists") {
-                    execution.result.shouldNotHaveStaleWarning()
+            given("its definition was deleted") {
+                val definitionWasDeleted: ScenarioSeed =
+                    currentLoadoutIsSet.andThen {
+                        givenLoadoutDefinitionWasDeleted("alpha")
+                    }
+
+                action("loadout list is run") {
+                    val execution by memoizedAction("list", seed = definitionWasDeleted)
+
+                    then("it exits with result 0") {
+                        execution.result.shouldHaveExitCode(0)
+                    }
+
+                    then("it does not emit a misleading synchronization warning for a loadout that no longer exists") {
+                        execution.result.shouldNotHaveStaleWarning()
+                    }
                 }
             }
         }

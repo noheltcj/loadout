@@ -2,6 +2,7 @@ package e2e.support
 
 import io.kotest.core.spec.IsolationMode
 import io.kotest.core.spec.style.BehaviorSpec
+import io.kotest.core.spec.style.scopes.BehaviorSpecContextContainerScope
 import io.kotest.core.spec.style.scopes.BehaviorSpecGivenContainerScope
 import io.kotest.core.spec.style.scopes.BehaviorSpecWhenContainerScope
 
@@ -99,4 +100,12 @@ suspend fun BehaviorSpecGivenContainerScope.action(
     test: suspend BehaviorSpecWhenContainerScope.() -> Unit,
 ) {
     When(name, test)
+}
+
+/** Runs in the harness's base state, an empty workspace. Kotest offers `When` only inside a `Given`. */
+suspend fun BehaviorSpecContextContainerScope.action(
+    name: String,
+    test: suspend BehaviorSpecWhenContainerScope.() -> Unit,
+) {
+    BehaviorSpecGivenContainerScope(testScope).When(name, test)
 }

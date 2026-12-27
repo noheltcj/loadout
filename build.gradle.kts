@@ -20,6 +20,7 @@ version = "0.4.0"
 val kotestVersion = "6.0.0"
 val cliktVersion = "5.0.3"
 val detektVersion = "2.0.0-alpha.2"
+val ktorVersion = "3.2.3"
 val detektTaskNamePattern = Regex("""detekt.+(Main|Test)SourceSet$""")
 
 repositories {
@@ -35,12 +36,21 @@ kotlin {
 
     mingwX64().configureBinaries()
 
+    listOf(macosX64(), macosArm64(), linuxArm64(), linuxX64()).forEach { target ->
+        target.compilations.named("main") {
+            cinterops.register("childProcess")
+            cinterops.register("fileLock")
+        }
+    }
+
     sourceSets {
         val commonMain by getting {
             dependencies {
                 implementation("com.github.ajalt.clikt:clikt:$cliktVersion")
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.1")
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.1")
+                implementation("io.ktor:ktor-client-core:$ktorVersion")
+                implementation("org.kotlincrypto.hash:sha2:0.7.0")
             }
         }
 
@@ -48,6 +58,7 @@ kotlin {
             dependencies {
                 implementation("io.kotest:kotest-framework-engine:$kotestVersion")
                 implementation("io.kotest:kotest-assertions-core:$kotestVersion")
+                implementation("io.ktor:ktor-client-mock:$ktorVersion")
             }
         }
 
@@ -59,19 +70,42 @@ kotlin {
             dependsOn(commonTest)
         }
 
-        val linuxX64Main by extending(nativeMain)
-        val linuxArm64Main by extending(nativeMain)
+        val posixTest by registering {
+            dependsOn(nativeTest.get())
+        }
 
-        val macosX64Main by extending(nativeMain)
-        val macosArm64Main by extending(nativeMain)
+        // Ktor's CIO engine has no TLS support on Kotlin/Native.
+        val appleMain by registering {
+            dependsOn(nativeMain.get())
+            dependencies {
+                implementation("io.ktor:ktor-client-darwin:$ktorVersion")
+            }
+        }
 
-        val mingwX64Main by extending(nativeMain)
+        val curlMain by registering {
+            dependsOn(nativeMain.get())
+            dependencies {
+                implementation("io.ktor:ktor-client-curl:$ktorVersion")
+            }
+        }
 
-        val linuxX64Test by extending(nativeTest)
-        val linuxArm64Test by extending(nativeTest)
+        val posixMain by registering {
+            dependsOn(nativeMain.get())
+        }
 
-        val macosX64Test by extending(nativeTest)
-        val macosArm64Test by extending(nativeTest)
+        val linuxX64Main by extending(curlMain) { dependsOn(posixMain.get()) }
+        val linuxArm64Main by extending(curlMain) { dependsOn(posixMain.get()) }
+
+        val macosX64Main by extending(appleMain) { dependsOn(posixMain.get()) }
+        val macosArm64Main by extending(appleMain) { dependsOn(posixMain.get()) }
+
+        val mingwX64Main by extending(curlMain)
+
+        val linuxX64Test by extending(posixTest)
+        val linuxArm64Test by extending(posixTest)
+
+        val macosX64Test by extending(posixTest)
+        val macosArm64Test by extending(posixTest)
 
         val mingwX64Test by extending(nativeTest)
     }
@@ -182,7 +216,6 @@ data class HostBinarySpec(
 
 private val POSIX_HELPER_SCRIPT_NAME = "loadout-e2e-helper.sh"
 private val WINDOWS_HELPER_SCRIPT_NAME = "loadout-e2e-helper.cmd"
-private val LOADOUT_BIN_ENVIRONMENT_VARIABLE = "LOADOUT_BIN"
 private val LOADOUT_E2E_BINARY_PATH_ENVIRONMENT_VARIABLE = "LOADOUT_E2E_BINARY_PATH"
 private val LOADOUT_E2E_HELPER_PATH_ENVIRONMENT_VARIABLE = "LOADOUT_E2E_HELPER_PATH"
 
@@ -240,7 +273,6 @@ val e2eHelperScript =
 
 tasks.withType<KotlinNativeTest>().configureEach {
     dependsOn("linkDebugExecutable${hostBinarySpec.targetTaskSuffix}")
-    environment(LOADOUT_BIN_ENVIRONMENT_VARIABLE, e2eHelperScript.asFile.absolutePath)
     environment(LOADOUT_E2E_BINARY_PATH_ENVIRONMENT_VARIABLE, hostMainExecutable.get().asFile.absolutePath)
     environment(LOADOUT_E2E_HELPER_PATH_ENVIRONMENT_VARIABLE, e2eHelperScript.asFile.absolutePath)
 }

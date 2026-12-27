@@ -1,24 +1,27 @@
 package data.repository
 
-import cli.Constants
 import data.serialization.JsonSerializer
 import domain.entity.Loadout
+import domain.entity.PathEntry
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
-import domain.repository.FileRepository
+import domain.policy.validateLoadoutName
+import domain.repository.FileMutationRepository
+import domain.repository.FileQueryRepository
 import domain.repository.LoadoutRepository
 
 class FileBasedLoadoutRepository(
-    private val fileRepository: FileRepository,
+    private val fileQueryRepository: FileQueryRepository,
+    private val fileMutationRepository: FileMutationRepository,
     private val serializer: JsonSerializer,
-    private val loadoutsDirectory: String = Constants.LOADOUTS_DIR,
+    private val loadoutsDirectory: String,
 ) : LoadoutRepository {
-    init {
-        fileRepository.createDirectory(loadoutsDirectory)
-    }
-
     override fun findAll(): Result<List<Loadout>, LoadoutError> {
-        return fileRepository
+        if (fileQueryRepository.entryAt(loadoutsDirectory) == Result.Success(PathEntry.Absent)) {
+            return Result.Success(emptyList())
+        }
+
+        return fileQueryRepository
             .listFiles(loadoutsDirectory, "json")
             .flatMap { files ->
                 val loadouts = mutableListOf<Loadout>()
@@ -32,14 +35,10 @@ class FileBasedLoadoutRepository(
             }
     }
 
-    override fun findByName(name: String): Result<Loadout?, LoadoutError> {
-        val filePath = getLoadoutFilePath(name)
-        return if (!fileRepository.fileExists(filePath)) {
-            Result.Success(null)
-        } else {
-            loadLoadoutFromFile(filePath).map { it }
+    override fun findByName(name: String): Result<Loadout?, LoadoutError> =
+        findFileNamedExactly(name).flatMap { filePath ->
+            if (filePath == null) Result.Success(null) else loadLoadoutFromFile(filePath)
         }
-    }
 
     override fun save(loadout: Loadout): Result<Unit, LoadoutError> {
         val filePath = getLoadoutFilePath(loadout.name)
@@ -51,29 +50,63 @@ class FileBasedLoadoutRepository(
                     serializationException,
                 ) as LoadoutError
             }.flatMap { json ->
-                fileRepository.writeFile(filePath, json)
+                // Created on the first save, so commands run outside a repository leave nothing behind.
+                fileMutationRepository
+                    .createDirectory(loadoutsDirectory)
+                    .flatMap { fileMutationRepository.writeFile(filePath, json) }
             }
     }
 
-    override fun delete(name: String): Result<Unit, LoadoutError> {
+    override fun delete(name: String): Result<Unit, LoadoutError> =
+        findFileNamedExactly(name).flatMap { filePath ->
+            if (filePath == null) {
+                Result.Error(LoadoutError.LoadoutNotFound(name))
+            } else {
+                fileMutationRepository.deleteFile(filePath)
+            }
+        }
+
+    override fun exists(name: String): Boolean = fileQueryRepository.fileExists(getLoadoutFilePath(name))
+
+    // Check the directory listing. On a case-insensitive filesystem, opening 'Alpha.json' can find 'alpha.json'.
+    private fun findFileNamedExactly(name: String): Result<String?, LoadoutError> {
         val filePath = getLoadoutFilePath(name)
-        return if (!fileRepository.fileExists(filePath)) {
-            Result.Error(LoadoutError.LoadoutNotFound(name))
+
+        return if (fileQueryRepository.fileExists(filePath)) {
+            fileQueryRepository
+                .listFiles(loadoutsDirectory, "json")
+                .map { files -> filePath.takeIf { it in files } }
         } else {
-            fileRepository.deleteFile(filePath)
+            Result.Success(null)
         }
     }
-
-    override fun exists(name: String): Boolean = fileRepository.fileExists(getLoadoutFilePath(name))
 
     private fun getLoadoutFilePath(name: String): String = "$loadoutsDirectory/$name.json"
 
     private fun loadLoadoutFromFile(filePath: String): Result<Loadout, LoadoutError> =
-        fileRepository
+        fileQueryRepository
             .readFile(filePath)
             .flatMap { content ->
                 serializer
                     .deserialize(content, Loadout.serializer())
-                    .mapError { LoadoutError.FileSystemError("Failed to parse loadout: ${it.message}", it) }
-            }
+                    .mapError { LoadoutError.FileSystemError("Failed to parse loadout $filePath: ${it.message}", it) }
+            }.flatMap { loadout -> requireNameOfFile(loadout, filePath) }
+
+    // Validate names from committed files before including them in suggested shell commands.
+    private fun requireNameOfFile(
+        loadout: Loadout,
+        filePath: String,
+    ): Result<Loadout, LoadoutError> {
+        val fileName = filePath.substringAfterLast('/').removeSuffix(".json")
+
+        return if (loadout.name == fileName) {
+            validateLoadoutName(fileName)
+                .map { loadout }
+                .mapError { LoadoutError.ConfigurationError("Invalid loadout $filePath: ${it.message}") }
+        } else {
+            Result.Error(
+                LoadoutError.ConfigurationError("Invalid loadout $filePath: its name must match the file name exactly")
+            )
+        }
+    }
 }

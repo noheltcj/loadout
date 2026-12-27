@@ -148,11 +148,6 @@ class CreateLoadoutUseCase(
                 metadata = LoadoutMetadata(createdAt = now, updatedAt = now),
             )
 
-        val validationErrors = loadout.validate()
-        if (validationErrors.isNotEmpty()) {
-            return Result.Error(LoadoutError.ValidationError("loadout", validationErrors.first()))
-        }
-
         return loadoutRepository.save(loadout).map { loadout }
     }
 }

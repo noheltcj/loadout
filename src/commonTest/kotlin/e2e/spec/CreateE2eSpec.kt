@@ -24,119 +24,153 @@ import io.kotest.matchers.shouldBe
 
 class CreateE2eSpec : E2eBehaviorSuite({
     context("loadout create spec") {
-        given("a workspace with no loadouts") {
-            val workspaceWithNoLoadouts: ScenarioSeed = {}
-            val workspaceWithFirstFragment: ScenarioSeed =
-                workspaceWithNoLoadouts.andThen {
-                    seedFragment(firstFragmentPath, firstFragmentContent)
-                }
-            val workspaceWithRequestedFragments: ScenarioSeed =
-                workspaceWithNoLoadouts.andThen {
-                    seedFragment(firstFragmentPath, firstFragmentContent)
-                    seedFragment(secondFragmentPath, secondFragmentContent)
-                }
-            val workspaceWithNonMarkdownFragment: ScenarioSeed =
-                workspaceWithNoLoadouts.andThen {
-                    seedFragment("fragments/script.sh", "#!/bin/bash")
-                }
-            val workspaceWithBinaryFragment: ScenarioSeed =
-                workspaceWithNoLoadouts.andThen {
-                    seedFragment("fragments/image.png", "\u0000PNG binary content")
-                }
+        action("loadout create is run with no --fragment values") {
+            val execution by memoizedAction("create", "alpha")
 
-            action("loadout create is run with no --fragment values") {
-                val execution by memoizedAction("create", "alpha", seed = workspaceWithNoLoadouts)
-
-                then("it creates the loadout definition") {
-                    execution.scenario.readLoadout("alpha").shouldNotBeNull()
-                }
-
-                then("it creates an empty loadout") {
-                    execution.scenario.readLoadout("alpha")?.fragments shouldBe emptyList()
-                }
-
-                then("it outputs that the loadout was created") {
-                    execution.result.shouldContainInStdout("Created loadout 'alpha'")
-                }
+            then("it creates the loadout definition") {
+                execution.scenario.readLoadout("alpha").shouldNotBeNull()
             }
 
-            action("loadout create is run with --desc") {
-                val execution by memoizedAction(
-                    "create",
-                    "alpha",
-                    "--desc",
-                    "Primary loadout",
-                    seed = workspaceWithNoLoadouts
-                )
-
-                then("it creates the loadout definition") {
-                    execution.scenario.readLoadout("alpha").shouldNotBeNull()
-                }
-
-                then("it persists the description") {
-                    execution.scenario.readLoadout("alpha")?.description shouldBe "Primary loadout"
-                }
-
-                then("it outputs that the loadout was created") {
-                    execution.result.shouldContainInStdout("Created loadout 'alpha'")
-                }
-
-                then("it outputs the description") {
-                    execution.result.shouldContainInStdout("Description: Primary loadout")
-                }
+            then("it creates an empty loadout") {
+                execution.scenario.readLoadout("alpha")?.fragments shouldBe emptyList()
             }
 
-            action("loadout create is run with an empty --desc") {
-                val execution by memoizedAction(
-                    "create",
-                    "alpha",
-                    "--desc",
-                    "",
-                    seed = workspaceWithNoLoadouts
-                )
+            then("it outputs that the loadout was created") {
+                execution.result.shouldContainInStdout("Created loadout 'alpha'")
+            }
+        }
 
-                then("it outputs a validation error") {
-                    execution.result.shouldContainInOutput("Validation error")
-                }
+        action("loadout create is run with --desc") {
+            val execution by memoizedAction(
+                "create",
+                "alpha",
+                "--desc",
+                "Primary loadout"
+            )
 
-                then("it does not create the loadout definition") {
-                    execution.scenario.readLoadout("alpha").shouldBeNull()
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
+            then("it creates the loadout definition") {
+                execution.scenario.readLoadout("alpha").shouldNotBeNull()
             }
 
-            action("loadout create is run with one or more --fragment values") {
-                val execution by memoizedAction(
-                    "create",
-                    "alpha",
-                    "--fragment",
-                    firstFragmentPath,
-                    "--fragment",
-                    secondFragmentPath,
-                    seed = workspaceWithRequestedFragments
-                )
+            then("it persists the description") {
+                execution.scenario.readLoadout("alpha")?.description shouldBe "Primary loadout"
+            }
 
-                then("it creates the loadout definition") {
-                    execution.scenario.readLoadout("alpha").shouldNotBeNull()
-                }
+            then("it outputs that the loadout was created") {
+                execution.result.shouldContainInStdout("Created loadout 'alpha'")
+            }
 
-                then("it persists the fragments in the given order") {
-                    execution.scenario.shouldHaveLoadoutFragments(
-                        "alpha",
-                        listOf(firstFragmentPath, secondFragmentPath)
-                    )
-                }
+            then("it outputs the description") {
+                execution.result.shouldContainInStdout("Description: Primary loadout")
+            }
+        }
 
-                then("it outputs that the loadout was created") {
-                    execution.result.shouldContainInStdout("Created loadout 'alpha'")
-                }
+        action("loadout create is run with an empty --desc") {
+            val execution by memoizedAction(
+                "create",
+                "alpha",
+                "--desc",
+                ""
+            )
 
-                then("it lists the fragments in success output") {
-                    execution.result.shouldContainInStdout(firstFragmentPath, secondFragmentPath)
-                }
+            then("it outputs a validation error") {
+                execution.result.shouldContainInOutput("Validation error")
+            }
+
+            then("it does not create the loadout definition") {
+                execution.scenario.readLoadout("alpha").shouldBeNull()
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
+
+        action("loadout create is run with --clone for a missing source loadout") {
+            val execution by memoizedAction(
+                "create",
+                "copy",
+                "--clone",
+                "missing"
+            )
+
+            then("it outputs that the source loadout was not found") {
+                execution.result.shouldContainInOutput("Loadout 'missing' not found")
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
+
+        action("loadout create is run with a --fragment that does not exist") {
+            val execution by memoizedAction(
+                "create",
+                "alpha",
+                "--fragment",
+                firstFragmentPath
+            )
+
+            then("it outputs a fragment-not-found error") {
+                execution.result.shouldContainInOutput("Fragment not found")
+            }
+
+            then("it does not create the loadout definition") {
+                execution.scenario.readLoadout("alpha").shouldBeNull()
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
+
+        action("loadout create is run with an invalid name") {
+            val execution by memoizedAction("create", "bad name")
+
+            then("it outputs the validation error") {
+                execution.result.shouldContainInOutput("Validation error")
+            }
+
+            then("it does not create the loadout definition") {
+                execution.scenario.readLoadout("bad name").shouldBeNull()
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
+
+        action("loadout create is run with a name that starts with a hyphen") {
+            val execution by memoizedAction("create", "--", "-alpha")
+
+            then("it outputs the validation error") {
+                execution.result.shouldContainInOutput("must not start with a hyphen")
+            }
+
+            then("it does not create the loadout definition") {
+                execution.scenario.readLoadout("-alpha").shouldBeNull()
+            }
+        }
+
+        action("loadout create is run with an empty name") {
+            val execution by memoizedAction("create", "")
+
+            then("it outputs the validation error") {
+                execution.result.shouldContainInOutput("Validation error")
+            }
+
+            then("it does not create the loadout definition") {
+                execution.scenario.readLoadout("").shouldBeNull()
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
+
+        given("a fragment exists") {
+            val fragmentExists: ScenarioSeed = {
+                seedFragment(firstFragmentPath, firstFragmentContent)
             }
 
             action("loadout create is run with duplicate --fragment values") {
@@ -147,54 +181,10 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     firstFragmentPath,
                     "--fragment",
                     firstFragmentPath,
-                    seed = workspaceWithFirstFragment
+                    seed = fragmentExists
                 )
 
                 then("it outputs a validation error") {
-                    execution.result.shouldContainInOutput("Validation error")
-                }
-
-                then("it does not create the loadout") {
-                    execution.scenario.readLoadout("alpha").shouldBeNull()
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-            }
-
-            action("loadout create is run with a non-markdown --fragment") {
-                val execution by memoizedAction(
-                    "create",
-                    "alpha",
-                    "--fragment",
-                    "fragments/script.sh",
-                    seed = workspaceWithNonMarkdownFragment
-                )
-
-                then("it outputs a validation error about the markdown extension") {
-                    execution.result.shouldContainInOutput("Validation error")
-                }
-
-                then("it does not create the loadout") {
-                    execution.scenario.readLoadout("alpha").shouldBeNull()
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-            }
-
-            action("loadout create is run with a binary file as a --fragment") {
-                val execution by memoizedAction(
-                    "create",
-                    "alpha",
-                    "--fragment",
-                    "fragments/image.png",
-                    seed = workspaceWithBinaryFragment
-                )
-
-                then("it outputs a validation error about the markdown extension") {
                     execution.result.shouldContainInOutput("Validation error")
                 }
 
@@ -215,7 +205,7 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     "./$firstFragmentPath",
                     "--fragment",
                     firstFragmentPath,
-                    seed = workspaceWithFirstFragment
+                    seed = fragmentExists
                 )
 
                 then("it outputs a validation error about duplicate fragments") {
@@ -237,7 +227,7 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     "alpha",
                     "--fragment",
                     "./$firstFragmentPath",
-                    seed = workspaceWithFirstFragment
+                    seed = fragmentExists
                 )
 
                 then("it creates the loadout definition") {
@@ -252,71 +242,65 @@ class CreateE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            action("loadout create is run with --clone for a missing source loadout") {
-                val execution by memoizedAction(
-                    "create",
-                    "copy",
-                    "--clone",
-                    "missing",
-                    seed = workspaceWithNoLoadouts
-                )
+            given("a second fragment exists") {
+                val twoFragmentsExist: ScenarioSeed =
+                    fragmentExists.andThen {
+                        seedFragment(secondFragmentPath, secondFragmentContent)
+                    }
 
-                then("it outputs that the source loadout was not found") {
-                    execution.result.shouldContainInOutput("Loadout 'missing' not found")
-                }
+                action("loadout create is run with both --fragment values") {
+                    val execution by memoizedAction(
+                        "create",
+                        "alpha",
+                        "--fragment",
+                        firstFragmentPath,
+                        "--fragment",
+                        secondFragmentPath,
+                        seed = twoFragmentsExist
+                    )
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
+                    then("it creates the loadout definition") {
+                        execution.scenario.readLoadout("alpha").shouldNotBeNull()
+                    }
+
+                    then("it persists the fragments in the given order") {
+                        execution.scenario.shouldHaveLoadoutFragments(
+                            "alpha",
+                            listOf(firstFragmentPath, secondFragmentPath)
+                        )
+                    }
+
+                    then("it outputs that the loadout was created") {
+                        execution.result.shouldContainInStdout("Created loadout 'alpha'")
+                    }
+
+                    then("it lists the fragments in success output") {
+                        execution.result.shouldContainInStdout(firstFragmentPath, secondFragmentPath)
+                    }
                 }
             }
+        }
 
-            action("loadout create is run with one or more missing --fragment values") {
+        given("a script exists in the fragments directory") {
+            val scriptExists: ScenarioSeed = {
+                seedFragment("fragments/script.sh", "#!/bin/bash")
+            }
+
+            action("loadout create is run with the script as a --fragment") {
                 val execution by memoizedAction(
                     "create",
                     "alpha",
                     "--fragment",
-                    firstFragmentPath,
-                    seed = workspaceWithNoLoadouts
+                    "fragments/script.sh",
+                    seed = scriptExists
                 )
 
-                then("it outputs a fragment-not-found error") {
-                    execution.result.shouldContainInOutput("Fragment not found")
+                then("it outputs a validation error about the markdown extension") {
+                    execution.result.shouldContainInOutput("Validation error")
                 }
 
-                then("it does not create the loadout definition") {
+                then("it does not create the loadout") {
                     execution.scenario.readLoadout("alpha").shouldBeNull()
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-            }
-
-            action("loadout create is run with an invalid name") {
-                val execution by memoizedAction("create", "bad name", seed = workspaceWithNoLoadouts)
-
-                then("it outputs the validation error") {
-                    execution.result.shouldContainInOutput("Validation error")
-                }
-
-                then("it does not create the loadout definition") {
-                    execution.scenario.readLoadout("bad name").shouldBeNull()
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-            }
-
-            action("loadout create is run with an empty name") {
-                val execution by memoizedAction("create", "", seed = workspaceWithNoLoadouts)
-
-                then("it outputs the validation error") {
-                    execution.result.shouldContainInOutput("Validation error")
-                }
-
-                then("it does not create the loadout definition") {
-                    execution.scenario.readLoadout("").shouldBeNull()
                 }
 
                 then("it exits with result 1") {
@@ -325,8 +309,36 @@ class CreateE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("a workspace with an existing empty loadout") {
-            val workspaceWithExistingEmptyLoadout: ScenarioSeed = {
+        given("a binary file exists in the fragments directory") {
+            val binaryFileExists: ScenarioSeed = {
+                seedFragment("fragments/image.png", "\u0000PNG binary content")
+            }
+
+            action("loadout create is run with the binary file as a --fragment") {
+                val execution by memoizedAction(
+                    "create",
+                    "alpha",
+                    "--fragment",
+                    "fragments/image.png",
+                    seed = binaryFileExists
+                )
+
+                then("it outputs a validation error about the markdown extension") {
+                    execution.result.shouldContainInOutput("Validation error")
+                }
+
+                then("it does not create the loadout") {
+                    execution.scenario.readLoadout("alpha").shouldBeNull()
+                }
+
+                then("it exits with result 1") {
+                    execution.result.shouldHaveExitCode(1)
+                }
+            }
+        }
+
+        given("a loadout without fragments exists") {
+            val emptyLoadoutExists: ScenarioSeed = {
                 givenSourceLoadoutExists(fragments = emptyList())
             }
 
@@ -336,7 +348,7 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     "copy",
                     "--clone",
                     "source",
-                    seed = workspaceWithExistingEmptyLoadout
+                    seed = emptyLoadoutExists
                 )
 
                 then("it creates the loadout definition") {
@@ -360,18 +372,10 @@ class CreateE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("a workspace with an existing non-empty loadout") {
-            val workspaceWithExistingNonEmptyLoadout: ScenarioSeed = {
+        given("a loadout with a fragment exists") {
+            val sourceLoadoutExists: ScenarioSeed = {
                 givenSourceLoadoutExists()
             }
-            val workspaceWithExistingNonEmptyLoadoutAndSecondFragment: ScenarioSeed =
-                workspaceWithExistingNonEmptyLoadout.andThen {
-                    seedFragment(secondFragmentPath, secondFragmentContent)
-                }
-            val workspaceWithExistingRequestedLoadoutName: ScenarioSeed =
-                workspaceWithExistingNonEmptyLoadout.andThen {
-                    givenValidLoadout(name = "alpha", description = "Original")
-                }
 
             action("loadout create is run with --clone and no new --desc") {
                 val execution by memoizedAction(
@@ -379,7 +383,7 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     "copy",
                     "--clone",
                     "source",
-                    seed = workspaceWithExistingNonEmptyLoadout
+                    seed = sourceLoadoutExists
                 )
 
                 then("it creates the loadout definition") {
@@ -407,7 +411,7 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     "source",
                     "--desc",
                     "Copied loadout",
-                    seed = workspaceWithExistingNonEmptyLoadout
+                    seed = sourceLoadoutExists
                 )
 
                 then("it creates the loadout definition") {
@@ -427,65 +431,51 @@ class CreateE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            action("loadout create is run with --clone and additional --fragment values") {
-                val execution by memoizedAction(
-                    "create",
-                    "copy",
-                    "--clone",
-                    "source",
-                    "--fragment",
-                    secondFragmentPath,
-                    seed = workspaceWithExistingNonEmptyLoadoutAndSecondFragment
-                )
+            given("a second fragment exists") {
+                val secondFragmentExists: ScenarioSeed =
+                    sourceLoadoutExists.andThen {
+                        seedFragment(secondFragmentPath, secondFragmentContent)
+                    }
 
-                then("it creates the loadout definition") {
-                    execution.scenario.readLoadout("copy").shouldNotBeNull()
-                }
-
-                then("it copies the source loadout fragments") {
-                    execution.scenario
-                        .readLoadout("copy")
-                        ?.fragments
-                        .orEmpty()
-                        .shouldContain(firstFragmentPath)
-                }
-
-                then("it appends the additional fragments after the cloned fragments") {
-                    execution.scenario.shouldHaveLoadoutFragments(
+                action("loadout create is run with --clone and the second fragment") {
+                    val execution by memoizedAction(
+                        "create",
                         "copy",
-                        listOf(firstFragmentPath, secondFragmentPath)
+                        "--clone",
+                        "source",
+                        "--fragment",
+                        secondFragmentPath,
+                        seed = secondFragmentExists
                     )
-                }
 
-                then("it outputs that the loadout was created") {
-                    execution.result.shouldContainInStdout("Created loadout 'copy' (cloned from 'source')")
-                }
-            }
+                    then("it creates the loadout definition") {
+                        execution.scenario.readLoadout("copy").shouldNotBeNull()
+                    }
 
-            action("loadout create is run with an existing name") {
-                val execution by memoizedAction(
-                    "create",
-                    "alpha",
-                    seed = workspaceWithExistingRequestedLoadoutName
-                )
+                    then("it copies the source loadout fragments") {
+                        execution.scenario
+                            .readLoadout("copy")
+                            ?.fragments
+                            .orEmpty()
+                            .shouldContain(firstFragmentPath)
+                    }
 
-                then("it outputs a loadout-already-exists error") {
-                    execution.result.shouldContainInOutput("Loadout 'alpha' already exists")
-                }
+                    then("it appends the second fragment after the cloned fragments") {
+                        execution.scenario.shouldHaveLoadoutFragments(
+                            "copy",
+                            listOf(firstFragmentPath, secondFragmentPath)
+                        )
+                    }
 
-                then("it does not change the existing loadout definition") {
-                    execution.scenario.readLoadout("alpha")?.description shouldBe "Original"
-                    execution.scenario.shouldContainLoadoutFragmentsInOrder("alpha", listOf(firstFragmentPath))
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
+                    then("it outputs that the loadout was created") {
+                        execution.result.shouldContainInStdout("Created loadout 'copy' (cloned from 'source')")
+                    }
                 }
             }
 
             given("the source loadout references a fragment that no longer exists") {
-                val workspaceWithMissingSourceFragment: ScenarioSeed =
-                    workspaceWithExistingNonEmptyLoadout.andThen {
+                val sourceFragmentWasDeleted: ScenarioSeed =
+                    sourceLoadoutExists.andThen {
                         deleteWorkspaceFile(firstFragmentPath)
                     }
 
@@ -495,7 +485,7 @@ class CreateE2eSpec : E2eBehaviorSuite({
                         "copy",
                         "--clone",
                         "source",
-                        seed = workspaceWithMissingSourceFragment
+                        seed = sourceFragmentWasDeleted
                     )
 
                     then("it outputs a fragment-not-found error") {
@@ -509,6 +499,32 @@ class CreateE2eSpec : E2eBehaviorSuite({
                     then("it exits with result 1") {
                         execution.result.shouldHaveExitCode(1)
                     }
+                }
+            }
+        }
+
+        given("a loadout named alpha exists") {
+            val alphaExists: ScenarioSeed = {
+                givenValidLoadout(name = "alpha", description = "Original")
+            }
+
+            action("loadout create is run with that name") {
+                val execution by memoizedAction("create", "alpha", seed = alphaExists)
+
+                then("it outputs a loadout-already-exists error") {
+                    execution.result.shouldContainInOutput("Loadout 'alpha' already exists")
+                }
+
+                then("it keeps the description of the existing loadout") {
+                    execution.scenario.readLoadout("alpha")?.description shouldBe "Original"
+                }
+
+                then("it keeps the fragments of the existing loadout") {
+                    execution.scenario.shouldContainLoadoutFragmentsInOrder("alpha", listOf(firstFragmentPath))
+                }
+
+                then("it exits with result 1") {
+                    execution.result.shouldHaveExitCode(1)
                 }
             }
         }

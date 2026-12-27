@@ -1,0 +1,144 @@
+package = data.platform.childprocess
+---
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+typedef struct {
+    int process;
+    int standard_output;
+    int standard_error;
+} loadout_child;
+
+/* Avoid descriptors 0 through 2. pipe() can reuse them if the parent closed a standard stream. */
+static int loadout_open_pipe(int ends[2]) {
+    int original[2];
+    if (pipe(original) != 0) return -1;
+
+    ends[0] = fcntl(original[0], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+    ends[1] = ends[0] < 0 ? -1 : fcntl(original[1], F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+
+    int reason = errno;
+    close(original[0]);
+    close(original[1]);
+    errno = reason;
+    return ends[1] < 0 ? -1 : 0;
+}
+
+static int loadout_names_any(const char *entry, char *const names[]) {
+    for (size_t i = 0; names[i] != NULL; i++) {
+        size_t length = strlen(names[i]);
+        if (strncmp(entry, names[i], length) == 0 && entry[length] == '=') return 1;
+    }
+    return 0;
+}
+
+static char **loadout_environment_without(char *const removed_variables[]) {
+    extern char **environ;
+    size_t count = 0;
+    while (environ[count] != NULL) count++;
+
+    char **environment = malloc((count + 1) * sizeof *environment);
+    if (environment == NULL) return NULL;
+
+    size_t kept = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!loadout_names_any(environ[i], removed_variables)) environment[kept++] = environ[i];
+    }
+    environment[kept] = NULL;
+    return environment;
+}
+
+static void loadout_execute(
+    const char *directory,
+    char *const arguments[],
+    char **environment,
+    int standard_output,
+    int standard_error,
+    int start_failure
+) {
+    extern char **environ;
+    int input = open("/dev/null", O_RDONLY);
+    if (input >= 0 && dup2(input, STDIN_FILENO) >= 0 &&
+        (input == STDIN_FILENO || close(input) == 0) &&
+        dup2(standard_output, STDOUT_FILENO) >= 0 &&
+        dup2(standard_error, STDERR_FILENO) >= 0 &&
+        chdir(directory) == 0) {
+        environ = environment;
+        execvp(arguments[0], arguments);
+    }
+
+    int reason = errno;
+    _exit(write(start_failure, &reason, sizeof reason) < 0 ? 126 : 127);
+}
+
+static int loadout_wait_for_exit(int process) {
+    int status;
+    while (waitpid(process, &status, 0) < 0) {
+        if (errno != EINTR) return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
+
+static ssize_t loadout_read(int descriptor, void *buffer, size_t size) {
+    ssize_t count;
+    do {
+        count = read(descriptor, buffer, size);
+    } while (count < 0 && errno == EINTR);
+    return count;
+}
+
+/* Returns 0 on success or errno if the program couldn't start. */
+static int loadout_start(
+    const char *directory,
+    char *const arguments[],
+    char *const removed_variables[],
+    loadout_child *child
+) {
+    char **environment = loadout_environment_without(removed_variables);
+    if (environment == NULL) return errno;
+
+    /* An ignored SIGCHLD is inherited across exec and can make waitpid() lose the exit status. */
+    signal(SIGCHLD, SIG_DFL);
+
+    int output[2] = {-1, -1}, errors[2] = {-1, -1}, start_failure[2] = {-1, -1};
+    pid_t process = -1;
+    if (loadout_open_pipe(output) == 0 && loadout_open_pipe(errors) == 0 && loadout_open_pipe(start_failure) == 0) {
+        process = fork();
+    }
+    if (process == 0) {
+        loadout_execute(directory, arguments, environment, output[1], errors[1], start_failure[1]);
+    }
+
+    int reason = process < 0 ? errno : 0;
+    free(environment);
+    close(output[1]);
+    close(errors[1]);
+    close(start_failure[1]);
+
+    /* A successful exec closes the pipe. We read EOF and the error code stays at 0. */
+    if (process > 0 && loadout_read(start_failure[0], &reason, sizeof reason) > 0) loadout_wait_for_exit(process);
+    close(start_failure[0]);
+
+    if (reason != 0) {
+        close(output[0]);
+        close(errors[0]);
+        return reason;
+    }
+
+    child->process = process;
+    child->standard_output = output[0];
+    child->standard_error = errors[0];
+    return 0;
+}
+
+static int loadout_wait_for_either(int first, int second) {
+    struct pollfd descriptors[2] = {{first, POLLIN, 0}, {second, POLLIN, 0}};
+    while (poll(descriptors, 2, -1) < 0 && errno == EINTR) {}
+    return descriptors[0].revents != 0 ? first : second;
+}

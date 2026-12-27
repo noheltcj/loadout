@@ -4,14 +4,17 @@ import domain.entity.Loadout
 import domain.entity.error.LoadoutError
 import domain.entity.packaging.Result
 
+private val loadoutNamePattern = Regex("^[a-zA-Z0-9_][a-zA-Z0-9_-]*$")
+
 fun validateLoadoutName(name: String): Result<String, LoadoutError> =
     if (name.isBlank()) {
         Result.Error(LoadoutError.ValidationError("name", "Name cannot be blank"))
-    } else if (!name.matches(Regex("^[a-zA-Z0-9_-]+$"))) {
+    } else if (!name.matches(loadoutNamePattern)) {
         Result.Error(
             LoadoutError.ValidationError(
                 "name",
-                "Name must contain only alphanumeric characters, underscores, and hyphens"
+                "Name must contain only alphanumeric characters, underscores, and hyphens, " +
+                    "and must not start with a hyphen"
             )
         )
     } else {

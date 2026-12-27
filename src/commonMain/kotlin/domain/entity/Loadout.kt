@@ -49,16 +49,4 @@ data class Loadout(
         val withoutFragment = removeFragment(fragmentPath, currentTimeMillis)
         return withoutFragment.addFragment(fragmentPath, afterFragment, currentTimeMillis)
     }
-
-    fun validate(): List<String> =
-        buildList {
-            if (name.isBlank()) add("Name is required")
-            if (!name.matches(Regex("^[a-zA-Z0-9_-]+$"))) {
-                add("Name must contain only alphanumeric characters, underscores, and hyphens")
-            }
-            val duplicateFragments = fragments.groupingBy { it }.eachCount().filter { it.value > 1 }
-            if (duplicateFragments.isNotEmpty()) {
-                add("Duplicate fragments found: ${duplicateFragments.keys.joinToString()}")
-            }
-        }
 }

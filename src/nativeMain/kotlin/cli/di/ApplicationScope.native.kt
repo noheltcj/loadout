@@ -1,10 +1,25 @@
 package cli.di
 
+import data.filesystem.FileLock
+import data.filesystem.NativeFileLock
+import data.git.GitCommandRunner
+import data.git.NativeGitCommandRunner
+import data.platform.platformHttpClientEngine
+import data.repository.KtorRemoteFragmentSourceRepository
 import data.repository.NativeEnvironmentRepository
 import data.repository.NativeFileRepository
 import domain.repository.EnvironmentRepository
-import domain.repository.FileRepository
 
-actual fun provideFileRepository(): FileRepository = NativeFileRepository()
+actual fun provideFileRepositories(): FileRepositories {
+    val repository = NativeFileRepository()
+    return FileRepositories(query = repository, mutation = repository)
+}
 
 actual fun provideEnvironmentRepository(): EnvironmentRepository = NativeEnvironmentRepository()
+
+actual fun provideRemoteFragmentSourceRepository(): KtorRemoteFragmentSourceRepository =
+    KtorRemoteFragmentSourceRepository(createEngine = ::platformHttpClientEngine)
+
+actual fun provideGitCommandRunner(): GitCommandRunner = NativeGitCommandRunner()
+
+actual fun provideFileLock(): FileLock = NativeFileLock()
