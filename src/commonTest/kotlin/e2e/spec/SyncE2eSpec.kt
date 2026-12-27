@@ -14,11 +14,11 @@ import e2e.support.firstFragmentContent
 import e2e.support.firstFragmentPath
 import e2e.support.generatedFile
 import e2e.support.gitExcludeFilePath
-import e2e.support.givenConfigPointsAtDeletedLoadout
+import e2e.support.givenCurrentLoadoutFragmentWasChanged
 import e2e.support.givenCurrentLoadoutFragmentWasDeleted
-import e2e.support.givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition
-import e2e.support.givenCurrentLoadoutIsAlreadySynchronized
 import e2e.support.givenCurrentLoadoutIsSet
+import e2e.support.givenCurrentLoadoutWasPrintedToStandardOutput
+import e2e.support.givenCurrentLoadoutWasSynced
 import e2e.support.givenFilesWereLastModifiedLongAgo
 import e2e.support.givenGitCannotRun
 import e2e.support.givenGitCommandFails
@@ -26,6 +26,7 @@ import e2e.support.givenGitRepositoryExists
 import e2e.support.givenInitializedGitRepository
 import e2e.support.givenLoadoutDefinitionIsDanglingLink
 import e2e.support.givenLoadoutDefinitionIsUnreadable
+import e2e.support.givenLoadoutDefinitionWasDeleted
 import e2e.support.givenLocalStateIsUnreadable
 import e2e.support.givenRepositoryDefaultLoadoutIsSet
 import e2e.support.givenRepositorySettingsAreUnreadable
@@ -59,148 +60,114 @@ private data class SynchronizedLoadoutCapture(
 
 class SyncE2eSpec : E2eBehaviorSuite({
     context("loadout sync spec") {
-        given("no current loadout is set") {
-            action("loadout sync is run with --help") {
-                val execution by memoizedAction("sync", "--help")
+        action("loadout sync is run with --help") {
+            val execution by memoizedAction("sync", "--help")
 
-                then("it says which loadout --auto uses") {
-                    execution.result.stdout.replace(Regex("\\s+"), " ") shouldContain
-                        "Use the repository default loadout, or the active loadout when no default is set"
-                }
-            }
-
-            action("loadout sync is run") {
-                val execution by memoizedAction("sync")
-
-                then("it outputs that no current loadout is set") {
-                    execution.result.shouldContainInOutput("No current loadout set.")
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-            }
-
-            action("loadout sync is run with --auto") {
-                val execution by memoizedAction("sync", "--auto")
-
-                then("it writes nothing") {
-                    execution.scenario.listWorkspaceEntries() shouldBe emptyList()
-                }
-
-                then("it exits with result 0") {
-                    execution.result.shouldHaveExitCode(0)
-                }
+            then("it says which loadout --auto uses") {
+                execution.result.stdout.replace(Regex("\\s+"), " ") shouldContain
+                    "Use the repository default loadout, or the active loadout when no default is set"
             }
         }
 
-        given("alpha is the current loadout, no repository default is set, and an output file is missing") {
-            val outputFileIsMissing: ScenarioSeed = {
+        action("loadout sync is run") {
+            val execution by memoizedAction("sync")
+
+            then("it outputs that no current loadout is set") {
+                execution.result.shouldContainInOutput("No current loadout set.")
+            }
+
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
+
+        action("loadout sync is run with --auto") {
+            val execution by memoizedAction("sync", "--auto")
+
+            then("it writes nothing") {
+                execution.scenario.listWorkspaceEntries() shouldBe emptyList()
+            }
+
+            then("it exits with result 0") {
+                execution.result.shouldHaveExitCode(0)
+            }
+        }
+
+        given("two loadouts exist, alpha is current, and no repository default is set") {
+            val alphaIsCurrent: ScenarioSeed = {
                 givenTwoLoadoutsExistAndAlphaIsCurrent()
-                deleteWorkspaceFile(claudeFilePath)
             }
 
-            action("loadout sync is run with --auto") {
-                val execution by memoizedAction("sync", "--auto", seed = outputFileIsMissing)
-
-                then("it regenerates the file from the active loadout") {
-                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
-                }
-            }
-        }
-
-        given("the config points at a deleted loadout") {
-            action("loadout sync is run") {
-                val execution by memoizedAction(
-                    "sync",
-                    seed = {
-                        givenConfigPointsAtDeletedLoadout(name = "alpha")
-                    }
-                )
-
-                then("it outputs that the current loadout no longer exists") {
-                    execution.result.shouldContainInOutput("Loadout 'alpha' not found")
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
-            }
-        }
-
-        given("alpha is the current loadout and beta is the repository default") {
-            val betaIsRepositoryDefault: ScenarioSeed = {
-                givenTwoLoadoutsExistAndAlphaIsCurrent()
-                givenRepositoryDefaultLoadoutIsSet("beta")
-            }
-
-            action("loadout sync is run with --auto and --std-out") {
-                val execution by memoizedAction("sync", "--auto", "--std-out", seed = betaIsRepositoryDefault)
-
-                then("it prints the composed content of the repository default loadout") {
-                    execution.result.shouldContainInStdout(secondFragmentContent)
-                }
-            }
-
-            action("loadout sync is run with --auto") {
-                val execution by memoizedAction("sync", "--auto", seed = betaIsRepositoryDefault)
-
-                then("it activates the repository default loadout") {
-                    execution.scenario.shouldHaveActiveLoadoutName("beta")
-                }
-            }
-
-            given("the repository settings then became unreadable") {
-                val defaultLoadoutIsUnknown: ScenarioSeed =
-                    betaIsRepositoryDefault.andThen {
-                        givenRepositorySettingsAreUnreadable()
+            given("an output file was deleted") {
+                val outputFileIsMissing: ScenarioSeed =
+                    alphaIsCurrent.andThen {
+                        deleteWorkspaceFile(claudeFilePath)
                     }
 
-                action("loadout sync is run with --std-out --auto") {
-                    val execution by memoizedAction("sync", "--std-out", "--auto", seed = defaultLoadoutIsUnknown)
+                action("loadout sync is run with --auto") {
+                    val execution by memoizedAction("sync", "--auto", seed = outputFileIsMissing)
 
-                    then("it warns that the repository settings could not be read") {
-                        execution.result.shouldContainInStderr(
-                            "Warning: Could not read .loadout.json, so Loadout ignored it. "
-                        )
-                    }
-
-                    then("it prints only alpha's generated file on standard output") {
-                        execution.result.stdout shouldBe generatedFile(firstFragmentContent, loadoutName = "alpha")
-                    }
-
-                    then("it exits with result 0") {
-                        execution.result.shouldHaveExitCode(0)
-                    }
-                }
-
-                action("loadout sync is run with --std-out") {
-                    val execution by memoizedAction("sync", "--std-out", seed = defaultLoadoutIsUnknown)
-
-                    then("it warns that the repository settings could not be read") {
-                        execution.result.shouldContainInStderr(
-                            "Warning: Could not read .loadout.json, so Loadout ignored it. "
-                        )
+                    then("it regenerates the file from the active loadout") {
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
                     }
                 }
             }
-        }
 
-        given("composing the current loadout fails") {
-            val brokenCurrentLoadout: ScenarioSeed = {
-                givenCurrentLoadoutIsSet(name = "alpha")
-                givenCurrentLoadoutFragmentWasDeleted()
-            }
+            given("beta was then set as the repository default") {
+                val betaIsRepositoryDefault: ScenarioSeed =
+                    alphaIsCurrent.andThen {
+                        givenRepositoryDefaultLoadoutIsSet("beta")
+                    }
 
-            action("loadout sync is run") {
-                val execution by memoizedAction("sync", seed = brokenCurrentLoadout)
+                action("loadout sync is run with --auto and --std-out") {
+                    val execution by memoizedAction("sync", "--auto", "--std-out", seed = betaIsRepositoryDefault)
 
-                then("it outputs the composition error") {
-                    execution.result.shouldContainInOutput("Fragment not found: $firstFragmentPath")
+                    then("it prints the composed content of the repository default loadout") {
+                        execution.result.shouldContainInStdout(secondFragmentContent)
+                    }
                 }
 
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
+                action("loadout sync is run with --auto") {
+                    val execution by memoizedAction("sync", "--auto", seed = betaIsRepositoryDefault)
+
+                    then("it activates the repository default loadout") {
+                        execution.scenario.shouldHaveActiveLoadoutName("beta")
+                    }
+                }
+
+                given("the repository settings then became unreadable") {
+                    val defaultLoadoutIsUnknown: ScenarioSeed =
+                        betaIsRepositoryDefault.andThen {
+                            givenRepositorySettingsAreUnreadable()
+                        }
+
+                    action("loadout sync is run with --std-out --auto") {
+                        val execution by memoizedAction("sync", "--std-out", "--auto", seed = defaultLoadoutIsUnknown)
+
+                        then("it warns that the repository settings could not be read") {
+                            execution.result.shouldContainInStderr(
+                                "Warning: Could not read .loadout.json, so Loadout ignored it. "
+                            )
+                        }
+
+                        then("it prints only alpha's generated file on standard output") {
+                            execution.result.stdout shouldBe generatedFile(firstFragmentContent, loadoutName = "alpha")
+                        }
+
+                        then("it exits with result 0") {
+                            execution.result.shouldHaveExitCode(0)
+                        }
+                    }
+
+                    action("loadout sync is run with --std-out") {
+                        val execution by memoizedAction("sync", "--std-out", seed = defaultLoadoutIsUnknown)
+
+                        then("it warns that the repository settings could not be read") {
+                            execution.result.shouldContainInStderr(
+                                "Warning: Could not read .loadout.json, so Loadout ignored it. "
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -225,14 +192,14 @@ class SyncE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("the current loadout is already synchronized") {
-            val currentLoadoutIsAlreadySynchronized: ScenarioSeed = {
-                givenCurrentLoadoutIsAlreadySynchronized(name = "alpha")
+        given("a current loadout has been synchronized") {
+            val currentLoadoutIsSynchronized: ScenarioSeed = {
+                givenCurrentLoadoutIsSet(name = "alpha")
             }
 
             action("loadout sync is run") {
                 val execution by memoizedCapturedExecution(
-                    seed = currentLoadoutIsAlreadySynchronized,
+                    seed = currentLoadoutIsSynchronized,
                     capture = {
                         requireBodyAfterGuidance()
                     },
@@ -252,7 +219,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
             given("the output files and the local state were last modified long ago") {
                 val generatedPaths = (defaultOutputFilePaths + Constants.LOCAL_LOADOUT_STATE_FILE).toTypedArray()
                 val filesWereModifiedLongAgo: ScenarioSeed =
-                    currentLoadoutIsAlreadySynchronized.andThen {
+                    currentLoadoutIsSynchronized.andThen {
                         givenFilesWereLastModifiedLongAgo(*generatedPaths)
                     }
 
@@ -270,28 +237,32 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            action("one of the output files is manually deleted") {
-                val execution by memoizedExecution(seed = currentLoadoutIsAlreadySynchronized) {
-                    deleteWorkspaceFile(claudeFilePath)
-                    runCommand("sync")
-                }
+            given("an output file was deleted") {
+                val outputFileIsMissing: ScenarioSeed =
+                    currentLoadoutIsSynchronized.andThen {
+                        deleteWorkspaceFile(claudeFilePath)
+                    }
 
-                then("it regenerates the missing file and restores the full generated set") {
-                    execution.scenario.shouldHaveGeneratedFiles()
-                }
+                action("loadout sync is run") {
+                    val execution by memoizedAction("sync", seed = outputFileIsMissing)
 
-                then("it reports that it rewrote the files") {
-                    execution.result.shouldContainInStdout("Generated files")
-                }
+                    then("it regenerates the missing file and restores the full generated set") {
+                        execution.scenario.shouldHaveGeneratedFiles()
+                    }
 
-                then("it does not report the up-to-date message") {
-                    execution.result.stdout.shouldNotContain("is active and up to date. Nothing to do.")
+                    then("it reports that it rewrote the files") {
+                        execution.result.shouldContainInStdout("Generated files")
+                    }
+
+                    then("it does not report the up-to-date message") {
+                        execution.result.stdout.shouldNotContain("is active and up to date. Nothing to do.")
+                    }
                 }
             }
 
             action("loadout sync is run with --std-out") {
                 val execution by memoizedCapturedExecution(
-                    seed = currentLoadoutIsAlreadySynchronized,
+                    seed = currentLoadoutIsSynchronized,
                     capture = {
                         SynchronizedLoadoutCapture(
                             generatedBody = requireBodyAfterGuidance(),
@@ -317,7 +288,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
 
             given("the local state cannot be read") {
                 val localStateIsUnreadable: ScenarioSeed =
-                    currentLoadoutIsAlreadySynchronized.andThen {
+                    currentLoadoutIsSynchronized.andThen {
                         givenLocalStateIsUnreadable()
                     }
 
@@ -336,7 +307,7 @@ class SyncE2eSpec : E2eBehaviorSuite({
 
             given("the repository settings were edited by hand to trust an invalid host") {
                 val invalidTrustedHost: ScenarioSeed =
-                    currentLoadoutIsAlreadySynchronized.andThen {
+                    currentLoadoutIsSynchronized.andThen {
                         givenRepositorySettingsTrustFragmentHosts(INVALID_TRUSTED_HOST)
                     }
 
@@ -360,54 +331,18 @@ class SyncE2eSpec : E2eBehaviorSuite({
                     }
                 }
             }
-        }
 
-        given("the current loadout fragments have changed since the last composition") {
-            val updatedContent = "## Alpha Fragment\n\nUpdated guidance"
-            val fragmentsHaveChanged: ScenarioSeed = {
-                givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition(updatedContent = updatedContent)
-            }
-
-            action("loadout sync is run") {
-                val execution by memoizedAction("sync", seed = fragmentsHaveChanged)
-
-                then("it recomposes the current loadout") {
-                    execution.scenario.shouldHaveBodyAfterGuidance(updatedContent)
-                }
-
-                then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
-                    execution.scenario.shouldHaveGeneratedFiles()
-                }
-
-                then("it records the digest of the recomposed file") {
-                    execution.scenario.requireRecordedDigest() shouldBe
-                        execution.scenario.digestWorkspaceFile(claudeFilePath)
-                }
-
-                then("the next command exits with result 0") {
-                    execution.scenario.runCommand("list").shouldHaveExitCode(0)
-                }
-
-                then("it clears the synchronization warning on the next command") {
-                    execution.scenario.runCommand("list").shouldNotHaveStaleWarning()
-                }
-            }
-
-            given("another loadout definition is unreadable") {
-                val inventoryIsUnreadable: ScenarioSeed =
-                    fragmentsHaveChanged.andThen {
-                        givenLoadoutDefinitionIsUnreadable("broken")
+            given("the current loadout definition was deleted") {
+                val definitionWasDeleted: ScenarioSeed =
+                    currentLoadoutIsSynchronized.andThen {
+                        givenLoadoutDefinitionWasDeleted("alpha")
                     }
 
                 action("loadout sync is run") {
-                    val execution by memoizedAction("sync", seed = inventoryIsUnreadable)
+                    val execution by memoizedAction("sync", seed = definitionWasDeleted)
 
-                    then("it names the unreadable definition") {
-                        execution.result.shouldContainInStderr("Failed to parse loadout .loadouts/broken.json: ")
-                    }
-
-                    then("it leaves the output files unchanged") {
-                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
+                    then("it outputs that the current loadout no longer exists") {
+                        execution.result.shouldContainInOutput("Loadout 'alpha' not found")
                     }
 
                     then("it exits with result 1") {
@@ -416,21 +351,17 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("another loadout definition is a symbolic link to a missing file") {
-                val definitionIsDanglingLink: ScenarioSeed =
-                    fragmentsHaveChanged.andThen {
-                        givenLoadoutDefinitionIsDanglingLink("broken")
+            given("the fragment of the current loadout was deleted") {
+                val fragmentWasDeleted: ScenarioSeed =
+                    currentLoadoutIsSynchronized.andThen {
+                        givenCurrentLoadoutFragmentWasDeleted()
                     }
 
                 action("loadout sync is run") {
-                    val execution by memoizedAction("sync", seed = definitionIsDanglingLink)
+                    val execution by memoizedAction("sync", seed = fragmentWasDeleted)
 
-                    then("it names the unreadable definition") {
-                        execution.result.shouldContainInStderr("Cannot open file: .loadouts/broken.json")
-                    }
-
-                    then("it leaves the output files unchanged") {
-                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
+                    then("it outputs the composition error") {
+                        execution.result.shouldContainInOutput("Fragment not found: $firstFragmentPath")
                     }
 
                     then("it exits with result 1") {
@@ -439,55 +370,106 @@ class SyncE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("the workspace is not a git repository and Git cannot run") {
-                val gitCannotRun: ScenarioSeed =
-                    fragmentsHaveChanged.andThen {
-                        givenGitCannotRun()
+            given("the current loadout fragments have changed since the last composition") {
+                val updatedContent = "## Alpha Fragment\n\nUpdated guidance"
+                val fragmentsHaveChanged: ScenarioSeed =
+                    currentLoadoutIsSynchronized.andThen {
+                        givenCurrentLoadoutFragmentWasChanged(updatedContent)
                     }
 
                 action("loadout sync is run") {
-                    val execution by memoizedAction("sync", seed = gitCannotRun)
+                    val execution by memoizedAction("sync", seed = fragmentsHaveChanged)
 
                     then("it recomposes the current loadout") {
                         execution.scenario.shouldHaveBodyAfterGuidance(updatedContent)
                     }
 
-                    then("it exits with result 0") {
-                        execution.result.shouldHaveExitCode(0)
+                    then("it writes CLAUDE.md, AGENTS.md, and GEMINI.md") {
+                        execution.scenario.shouldHaveGeneratedFiles()
+                    }
+
+                    then("it records the digest of the recomposed file") {
+                        execution.scenario.requireRecordedDigest() shouldBe
+                            execution.scenario.digestWorkspaceFile(claudeFilePath)
                     }
                 }
-            }
 
-            given("the workspace is a git repository") {
-                val workspaceIsGitRepository: ScenarioSeed =
-                    fragmentsHaveChanged.andThen {
-                        givenGitRepositoryExists()
+                action("loadout sync is run with --std-out") {
+                    val execution by memoizedCapturedExecution(
+                        seed = fragmentsHaveChanged,
+                        capture = {
+                            readLocalLoadoutState()
+                        },
+                    ) { _ ->
+                        runCommand("sync", "--std-out")
                     }
 
-                given("git ls-files fails") {
-                    val gitIndexLookupFails: ScenarioSeed =
-                        workspaceIsGitRepository.andThen {
-                            givenGitCommandFails("ls-files")
+                    then("it prints the recomposed content") {
+                        execution.result.shouldContainInStdout(updatedContent)
+                    }
+
+                    then("it does not write files") {
+                        execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
+                    }
+
+                    then("it does not change the local state") {
+                        execution.scenario.readLocalLoadoutState() shouldBe execution.captured
+                    }
+                }
+
+                given("the current loadout was then printed to standard output") {
+                    val loadoutWasPrinted: ScenarioSeed =
+                        fragmentsHaveChanged.andThen {
+                            givenCurrentLoadoutWasPrintedToStandardOutput()
+                        }
+
+                    action("loadout list is run") {
+                        val execution by memoizedAction("list", seed = loadoutWasPrinted)
+
+                        then("it exits with result 0") {
+                            execution.result.shouldHaveExitCode(0)
+                        }
+
+                        then("it warns that the current loadout is not synchronized") {
+                            execution.result.shouldHaveStaleWarning()
+                        }
+                    }
+                }
+
+                given("the current loadout was then synced") {
+                    val changedFragmentWasSynced: ScenarioSeed =
+                        fragmentsHaveChanged.andThen {
+                            givenCurrentLoadoutWasSynced()
+                        }
+
+                    action("loadout list is run") {
+                        val execution by memoizedAction("list", seed = changedFragmentWasSynced)
+
+                        then("it exits with result 0") {
+                            execution.result.shouldHaveExitCode(0)
+                        }
+
+                        then("it prints no stale output warning") {
+                            execution.result.shouldNotHaveStaleWarning()
+                        }
+                    }
+                }
+
+                given("another loadout definition is unreadable") {
+                    val inventoryIsUnreadable: ScenarioSeed =
+                        fragmentsHaveChanged.andThen {
+                            givenLoadoutDefinitionIsUnreadable("broken")
                         }
 
                     action("loadout sync is run") {
-                        val execution by memoizedCapturedExecution(
-                            seed = gitIndexLookupFails,
-                            capture = { readLocalLoadoutState() },
-                        ) { _ ->
-                            runCommand("sync")
-                        }
+                        val execution by memoizedAction("sync", seed = inventoryIsUnreadable)
 
-                        then("it outputs the Git error") {
-                            execution.result.shouldContainInStderr("'git ls-files' failed: fatal: ls-files failed")
+                        then("it names the unreadable definition") {
+                            execution.result.shouldContainInStderr("Failed to parse loadout .loadouts/broken.json: ")
                         }
 
                         then("it leaves the output files unchanged") {
                             execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
-                        }
-
-                        then("it does not change the local state") {
-                            execution.scenario.readLocalLoadoutState() shouldBe execution.captured
                         }
 
                         then("it exits with result 1") {
@@ -496,79 +478,129 @@ class SyncE2eSpec : E2eBehaviorSuite({
                     }
                 }
 
-                given("Git cannot run") {
-                    val gitCannotRunInRepository: ScenarioSeed =
-                        workspaceIsGitRepository.andThen {
+                given("another loadout definition is a symbolic link to a missing file") {
+                    val definitionIsDanglingLink: ScenarioSeed =
+                        fragmentsHaveChanged.andThen {
+                            givenLoadoutDefinitionIsDanglingLink("broken")
+                        }
+
+                    action("loadout sync is run") {
+                        val execution by memoizedAction("sync", seed = definitionIsDanglingLink)
+
+                        then("it names the unreadable definition") {
+                            execution.result.shouldContainInStderr("Cannot open file: .loadouts/broken.json")
+                        }
+
+                        then("it leaves the output files unchanged") {
+                            execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
+                        }
+
+                        then("it exits with result 1") {
+                            execution.result.shouldHaveExitCode(1)
+                        }
+                    }
+                }
+
+                given("the workspace is not a git repository and Git cannot run") {
+                    val gitCannotRun: ScenarioSeed =
+                        fragmentsHaveChanged.andThen {
                             givenGitCannotRun()
                         }
 
                     action("loadout sync is run") {
-                        val execution by memoizedAction("sync", seed = gitCannotRunInRepository)
+                        val execution by memoizedAction("sync", seed = gitCannotRun)
 
-                        then("it reports that Git could not be started") {
-                            execution.result.shouldContainInStderr("Could not start Git: ")
+                        then("it recomposes the current loadout") {
+                            execution.scenario.shouldHaveBodyAfterGuidance(updatedContent)
                         }
 
-                        then("it leaves the output files unchanged") {
-                            execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
-                        }
-
-                        then("it exits with result 1") {
-                            execution.result.shouldHaveExitCode(1)
-                        }
-                    }
-
-                    action("loadout sync is run with --std-out") {
-                        val execution by memoizedCapturedExecution(
-                            seed = gitCannotRunInRepository,
-                            capture = { readLocalLoadoutState() },
-                        ) { _ ->
-                            runCommand("sync", "--std-out")
-                        }
-
-                        then("it prints the recomposed content") {
-                            execution.result.shouldContainInStdout(updatedContent)
-                        }
-
-                        then("it prints nothing to stderr") {
-                            execution.result.shouldHaveNoUnexpectedStderr()
-                        }
-
-                        then("it does not change the local state") {
-                            execution.scenario.readLocalLoadoutState() shouldBe execution.captured
+                        then("it exits with result 0") {
+                            execution.result.shouldHaveExitCode(0)
                         }
                     }
                 }
-            }
 
-            action("loadout sync is run with --std-out") {
-                val execution by memoizedCapturedExecution(
-                    seed = fragmentsHaveChanged,
-                    capture = {
-                        readLocalLoadoutState()
-                    },
-                ) { _ ->
-                    runCommand("sync", "--std-out")
-                }
+                given("the workspace is a git repository") {
+                    val workspaceIsGitRepository: ScenarioSeed =
+                        fragmentsHaveChanged.andThen {
+                            givenGitRepositoryExists()
+                        }
 
-                then("it prints the recomposed content") {
-                    execution.result.shouldContainInStdout(updatedContent)
-                }
+                    given("git ls-files fails") {
+                        val gitIndexLookupFails: ScenarioSeed =
+                            workspaceIsGitRepository.andThen {
+                                givenGitCommandFails("ls-files")
+                            }
 
-                then("it does not write files") {
-                    execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
-                }
+                        action("loadout sync is run") {
+                            val execution by memoizedCapturedExecution(
+                                seed = gitIndexLookupFails,
+                                capture = { readLocalLoadoutState() },
+                            ) { _ ->
+                                runCommand("sync")
+                            }
 
-                then("it does not change the local state") {
-                    execution.scenario.readLocalLoadoutState() shouldBe execution.captured
-                }
+                            then("it outputs the Git error") {
+                                execution.result.shouldContainInStderr("'git ls-files' failed: fatal: ls-files failed")
+                            }
 
-                then("the next command exits with result 0") {
-                    execution.scenario.runCommand("list").shouldHaveExitCode(0)
-                }
+                            then("it leaves the output files unchanged") {
+                                execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
+                            }
 
-                then("it leaves the synchronization warning in place on the next command") {
-                    execution.scenario.runCommand("list").shouldHaveStaleWarning()
+                            then("it does not change the local state") {
+                                execution.scenario.readLocalLoadoutState() shouldBe execution.captured
+                            }
+
+                            then("it exits with result 1") {
+                                execution.result.shouldHaveExitCode(1)
+                            }
+                        }
+                    }
+
+                    given("Git cannot run") {
+                        val gitCannotRunInRepository: ScenarioSeed =
+                            workspaceIsGitRepository.andThen {
+                                givenGitCannotRun()
+                            }
+
+                        action("loadout sync is run") {
+                            val execution by memoizedAction("sync", seed = gitCannotRunInRepository)
+
+                            then("it reports that Git could not be started") {
+                                execution.result.shouldContainInStderr("Could not start Git: ")
+                            }
+
+                            then("it leaves the output files unchanged") {
+                                execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
+                            }
+
+                            then("it exits with result 1") {
+                                execution.result.shouldHaveExitCode(1)
+                            }
+                        }
+
+                        action("loadout sync is run with --std-out") {
+                            val execution by memoizedCapturedExecution(
+                                seed = gitCannotRunInRepository,
+                                capture = { readLocalLoadoutState() },
+                            ) { _ ->
+                                runCommand("sync", "--std-out")
+                            }
+
+                            then("it prints the recomposed content") {
+                                execution.result.shouldContainInStdout(updatedContent)
+                            }
+
+                            then("it prints nothing to stderr") {
+                                execution.result.shouldHaveNoUnexpectedStderr()
+                            }
+
+                            then("it does not change the local state") {
+                                execution.scenario.readLocalLoadoutState() shouldBe execution.captured
+                            }
+                        }
+                    }
                 }
             }
         }

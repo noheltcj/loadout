@@ -72,6 +72,8 @@ class InMemoryFileRepositorySpec : BehaviorSpec({
     }
 
     Given("an in-memory repository that contains a file") {
+        val backupPath = "backups/today/AGENTS.md"
+
         When("a directory is created at the path of the file") {
             val result = seededRepository().createDirectory(FIRST_PATH)
 
@@ -79,12 +81,8 @@ class InMemoryFileRepositorySpec : BehaviorSpec({
                 result.shouldBeInstanceOf<Result.Error<LoadoutError.FileSystemError>>()
             }
         }
-    }
 
-    Given("an in-memory repository without a backups directory") {
-        val backupPath = "backups/today/AGENTS.md"
-
-        When("a file is copied into the missing directory") {
+        When("the file is copied into a missing directory") {
             val result = seededRepository().copyFile(FIRST_PATH, backupPath)
 
             Then("it fails") {
@@ -92,10 +90,10 @@ class InMemoryFileRepositorySpec : BehaviorSpec({
             }
         }
 
-        Given("the backups directory has been created") {
+        Given("a backups directory exists") {
             fun repository() = seededRepository().apply { createDirectories("backups/today") }
 
-            When("a file is copied into the directory") {
+            When("the file is copied into the directory") {
                 val repository = repository()
                 repository.copyFile(FIRST_PATH, backupPath)
 

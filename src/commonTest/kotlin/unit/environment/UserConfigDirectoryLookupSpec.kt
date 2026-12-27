@@ -14,7 +14,7 @@ private fun lookUp(
 ): UserConfigDirectory = lookUpUserConfigDirectory(convention) { variable -> environment[variable] }
 
 class UserConfigDirectoryLookupSpec : BehaviorSpec({
-    Given("a POSIX environment with only HOME set") {
+    Given("a POSIX environment with HOME set") {
         val environment = mapOf("HOME" to "/home/developer")
 
         When("the user config directory is looked up") {

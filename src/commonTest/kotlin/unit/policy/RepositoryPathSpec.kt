@@ -208,15 +208,16 @@ class RepositoryPathSpec : BehaviorSpec({
         }
     }
 
-    Given("output files with a current-directory, a parent-directory or an empty segment") {
-        val outputFiles = listOf("./CLAUDE.md", "docs/../CLAUDE.md", "docs//guide.md")
-        val field = "output-files"
+    mapOf(
+        "an output file with a current-directory segment" to "./CLAUDE.md",
+        "an output file with a parent-directory segment" to "docs/../CLAUDE.md",
+        "an output file with an empty segment" to "docs//guide.md",
+    ).forEach { (description, outputFile) ->
+        Given(description) {
+            When("the path is validated as an output file") {
+                val validation = validateOutputFilePath(outputFile, "output-files")
 
-        When("the paths are validated as output files") {
-            val validations = outputFiles.map { outputFile -> validateOutputFilePath(outputFile, field) }
-
-            Then("it rejects each and names the segments that are not allowed") {
-                validations.forEach { validation ->
+                Then("it names the segments that are not allowed") {
                     validation.rejection().validationMessage shouldContain "without './', '../' or '//'"
                 }
             }

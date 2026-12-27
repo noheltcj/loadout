@@ -11,6 +11,7 @@ import e2e.support.givenFragmentSourceHostIsTrusted
 import e2e.support.givenFragmentsHomeIsConfigured
 import e2e.support.givenLocalMarkdownSourceExists
 import e2e.support.givenMaximumFragmentCopyBytesIsConfigured
+import e2e.support.givenRepoInitializedInSharedMode
 import e2e.support.givenRepositorySettingsAreUnreadable
 import e2e.support.givenSymbolicLinkExists
 import e2e.support.localSourceContent
@@ -204,7 +205,7 @@ class CopyFragmentE2eSpec : E2eBehaviorSuite({
             given("the repository is initialized") {
                 val initializedRepository: ScenarioSeed =
                     localMarkdownSourceExists.andThen {
-                        runCommand("init")
+                        givenRepoInitializedInSharedMode()
                     }
 
                 action("loadout fragment copy is run") {
@@ -347,12 +348,12 @@ class CopyFragmentE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("the allowlist trusts a host other than the requested one") {
+        given("example.com is the only trusted fragment source host") {
             val unrelatedHostTrusted: ScenarioSeed = {
                 givenFragmentSourceHostIsTrusted("example.com")
             }
 
-            action("loadout fragment copy is run with an https source on an untrusted host") {
+            action("loadout fragment copy is run with an https source on another host") {
                 val execution by memoizedAction(
                     "fragment",
                     "copy",

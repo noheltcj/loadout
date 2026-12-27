@@ -142,7 +142,7 @@ private suspend fun BehaviorSpecWhenContainerScope.thenCopyLimitIsReported(
 }
 
 class KtorRemoteFragmentSourceRepositorySpec : BehaviorSpec({
-    Given("the server serves a plain UTF-8 Markdown document") {
+    Given("a server holds a plain UTF-8 Markdown document") {
         val response = DocumentResponse("## Remote guidance — café\n")
         val sourceUrl = TrustedDocumentUrl(RAW_DOCUMENT_URL, RAW_HOST)
 

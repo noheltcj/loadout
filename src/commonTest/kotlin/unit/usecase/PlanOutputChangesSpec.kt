@@ -122,6 +122,21 @@ class PlanOutputChangesSpec : BehaviorSpec({
     Given("a recorded output file AGENTS.md") {
         fun recordedAgentsFile() = PlannerSeed(InMemoryFileRepository(mapOf(uppercasePath.value to GENERATED_CONTENT)))
 
+        When("changes are planned for agents.md, which names a different path") {
+            val seed = recordedAgentsFile()
+            val plan = seed.plan(requestedPaths = listOf(lowercasePath))
+
+            Then("it creates agents.md") {
+                plan.requireReadyPlan().actions.requested shouldBe
+                    listOf(RequestedOutputAction.Create(lowercasePath, CreationCause.NewlyRequested))
+            }
+
+            Then("it removes AGENTS.md") {
+                plan.requireReadyPlan().actions.dropped shouldBe
+                    listOf(DroppedOutputAction.Remove(uppercasePath, seed.generatedDigest))
+            }
+        }
+
         Given("agents.md names the same file") {
             val seed = recordedAgentsFile().apply { files.addAlias(lowercasePath.value, uppercasePath.value) }
 
@@ -136,24 +151,6 @@ class PlanOutputChangesSpec : BehaviorSpec({
                 Then("it forgets the previous spelling") {
                     plan.requireReadyPlan().actions.dropped shouldBe
                         listOf(DroppedOutputAction.Forget(uppercasePath))
-                }
-            }
-        }
-
-        Given("agents.md names a different path") {
-            val seed = recordedAgentsFile()
-
-            When("changes are planned for agents.md") {
-                val plan = seed.plan(requestedPaths = listOf(lowercasePath))
-
-                Then("it creates agents.md") {
-                    plan.requireReadyPlan().actions.requested shouldBe
-                        listOf(RequestedOutputAction.Create(lowercasePath, CreationCause.NewlyRequested))
-                }
-
-                Then("it removes AGENTS.md") {
-                    plan.requireReadyPlan().actions.dropped shouldBe
-                        listOf(DroppedOutputAction.Remove(uppercasePath, seed.generatedDigest))
                 }
             }
         }

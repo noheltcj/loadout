@@ -103,6 +103,18 @@ private fun E2eScenario.givenLoadoutBinaryIsInstalledInHome(relativePath: String
     )
 }
 
+/** Returns to the starting branch, so the fragment keeps its content there. */
+fun E2eScenario.givenBranchChangesFragment(
+    branch: String,
+    fragmentPath: String,
+    content: String,
+) {
+    requireSetupGit("switch", "-c", branch)
+    seedFragment(fragmentPath, content)
+    commitAllFiles("change $fragmentPath")
+    requireSetupGit("switch", "-")
+}
+
 fun E2eScenario.freshClonePath(): String = homePath("fresh-clone")
 
 fun E2eScenario.givenRepositoryWasCloned() {

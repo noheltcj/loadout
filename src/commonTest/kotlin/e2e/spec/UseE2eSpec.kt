@@ -31,48 +31,42 @@ import io.kotest.matchers.string.shouldContain
 
 class UseE2eSpec : E2eBehaviorSuite({
     context("loadout use spec") {
-        given("the specified loadout is invalid") {
-            action("loadout use is run") {
-                val execution by memoizedAction("use", "missing")
+        action("loadout use is run for a loadout that does not exist") {
+            val execution by memoizedAction("use", "missing")
 
-                then("it outputs that the specified loadout was not found") {
-                    execution.result.shouldContainInOutput("Loadout 'missing' not found")
-                }
-
-                then("it exits with result 1") {
-                    execution.result.shouldHaveExitCode(1)
-                }
+            then("it outputs that the specified loadout was not found") {
+                execution.result.shouldContainInOutput("Loadout 'missing' not found")
             }
 
-            given("another loadout is currently active") {
-                val invalidLoadoutWithCurrent: ScenarioSeed = {
-                    givenCurrentLoadoutIsSet(
-                        name = "current",
-                        fragments = listOf(secondFragmentPath to secondFragmentContent)
-                    )
-                }
+            then("it exits with result 1") {
+                execution.result.shouldHaveExitCode(1)
+            }
+        }
 
-                action("loadout use is run") {
-                    val execution by memoizedAction(
-                        "use",
-                        "missing",
-                        seed = invalidLoadoutWithCurrent
-                    )
+        given("a current loadout is set") {
+            val currentLoadoutIsSet: ScenarioSeed = {
+                givenCurrentLoadoutIsSet(
+                    name = "current",
+                    fragments = listOf(secondFragmentPath to secondFragmentContent)
+                )
+            }
 
-                    then("it does not change the current loadout") {
-                        execution.scenario.shouldHaveActiveLoadoutName("current")
-                    }
+            action("loadout use is run for a loadout that does not exist") {
+                val execution by memoizedAction("use", "missing", seed = currentLoadoutIsSet)
+
+                then("it does not change the current loadout") {
+                    execution.scenario.shouldHaveActiveLoadoutName("current")
                 }
             }
         }
 
-        given("the specified loadout is valid") {
-            val validLoadout: ScenarioSeed = {
+        given("a loadout exists") {
+            val loadoutExists: ScenarioSeed = {
                 givenValidLoadout(name = "alpha", fragments = listOf(firstFragmentPath to firstFragmentContent))
             }
 
-            action("loadout use is run") {
-                val execution by memoizedAction("use", "alpha", seed = validLoadout)
+            action("loadout use is run for that loadout") {
+                val execution by memoizedAction("use", "alpha", seed = loadoutExists)
 
                 then("it composes that loadout") {
                     execution.scenario.shouldHaveBodyAfterGuidance(firstFragmentContent)
@@ -93,11 +87,11 @@ class UseE2eSpec : E2eBehaviorSuite({
 
             given("a directory occupies the local state path") {
                 val localStatePathIsDirectory: ScenarioSeed =
-                    validLoadout.andThen {
+                    loadoutExists.andThen {
                         createWorkspaceDirectory(Constants.LOCAL_LOADOUT_STATE_FILE)
                     }
 
-                action("loadout use is run") {
+                action("loadout use is run for that loadout") {
                     val execution by memoizedAction("use", "alpha", seed = localStatePathIsDirectory)
 
                     then("it reports that it could not back up the local state") {
@@ -118,11 +112,11 @@ class UseE2eSpec : E2eBehaviorSuite({
 
             given("the workspace directory is read-only") {
                 val workspaceIsReadOnly: ScenarioSeed =
-                    validLoadout.andThen {
+                    loadoutExists.andThen {
                         givenDirectoryIsReadOnly(".")
                     }
 
-                action("loadout use is run") {
+                action("loadout use is run for that loadout") {
                     val execution by memoizedAction("use", "alpha", seed = workspaceIsReadOnly)
 
                     then("it reports the failed save once") {
@@ -141,8 +135,8 @@ class UseE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            action("loadout use is run with --std-out") {
-                val execution by memoizedAction("use", "alpha", "--std-out", seed = validLoadout)
+            action("loadout use is run for that loadout with --std-out") {
+                val execution by memoizedAction("use", "alpha", "--std-out", seed = loadoutExists)
 
                 then("it prints the composed content") {
                     execution.result.shouldContainInStdout(firstFragmentContent)
@@ -153,17 +147,17 @@ class UseE2eSpec : E2eBehaviorSuite({
                 }
             }
 
-            given("another loadout is currently active") {
-                val validLoadoutWithCurrent: ScenarioSeed =
-                    validLoadout.andThen {
+            given("another loadout is current") {
+                val anotherLoadoutIsCurrent: ScenarioSeed =
+                    loadoutExists.andThen {
                         givenCurrentLoadoutIsSet(
                             name = "current",
                             fragments = listOf(secondFragmentPath to secondFragmentContent)
                         )
                     }
 
-                action("loadout use is run with --std-out") {
-                    val execution by memoizedAction("use", "alpha", "--std-out", seed = validLoadoutWithCurrent)
+                action("loadout use is run for that loadout with --std-out") {
+                    val execution by memoizedAction("use", "alpha", "--std-out", seed = anotherLoadoutIsCurrent)
 
                     then("it does not change the current loadout") {
                         execution.scenario.shouldHaveActiveLoadoutName("current")
@@ -176,16 +170,16 @@ class UseE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("the current loadout has the same content as the specified loadout") {
-            val currentLoadoutMatchesSpecifiedContent: ScenarioSeed = {
+        given("another loadout has the same content as the current loadout") {
+            val anotherLoadoutHasTheSameContent: ScenarioSeed = {
                 givenCurrentLoadoutIsSet(name = "alpha")
                 givenValidLoadout(name = "clone", fragments = listOf(firstFragmentPath to firstFragmentContent))
             }
 
-            action("loadout use is run") {
-                val execution by memoizedAction("use", "clone", seed = currentLoadoutMatchesSpecifiedContent)
+            action("loadout use is run for the other loadout") {
+                val execution by memoizedAction("use", "clone", seed = anotherLoadoutHasTheSameContent)
 
-                then("it names the specified loadout in the header") {
+                then("it names the other loadout in the header") {
                     execution.scenario.requireWorkspaceFile(claudeFilePath) shouldContain "<!-- Loadout: clone -->"
                 }
 
@@ -199,15 +193,13 @@ class UseE2eSpec : E2eBehaviorSuite({
             }
         }
 
-        given("composing the specified loadout fails") {
-            action("loadout use is run") {
-                val execution by memoizedAction(
-                    "use",
-                    "broken",
-                    seed = {
-                        seedLoadout(name = "broken", fragments = listOf(firstFragmentPath))
-                    }
-                )
+        given("a loadout links a missing fragment") {
+            val loadoutLinksMissingFragment: ScenarioSeed = {
+                seedLoadout(name = "broken", fragments = listOf(firstFragmentPath))
+            }
+
+            action("loadout use is run for that loadout") {
+                val execution by memoizedAction("use", "broken", seed = loadoutLinksMissingFragment)
 
                 then("it outputs the composition error") {
                     execution.result.shouldContainInOutput("Fragment not found: $firstFragmentPath")

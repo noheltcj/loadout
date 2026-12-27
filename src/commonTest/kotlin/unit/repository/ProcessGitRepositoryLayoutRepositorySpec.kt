@@ -49,8 +49,10 @@ class ProcessGitRepositoryLayoutRepositorySpec : BehaviorSpec({
         val files = InMemoryFileRepository(mapOf(GITDIR_PATH to "$WORKTREE_GIT_ENTRY\n"))
 
         When("its liveness is checked") {
+            val isLive = files.reportsFeatureWorktreeAsLive()
+
             Then("it is not live") {
-                files.reportsFeatureWorktreeAsLive() shouldBe false
+                isLive shouldBe false
             }
         }
     }
@@ -63,8 +65,10 @@ class ProcessGitRepositoryLayoutRepositorySpec : BehaviorSpec({
             )
 
         When("its liveness is checked") {
+            val isLive = files.reportsFeatureWorktreeAsLive()
+
             Then("it is live") {
-                files.reportsFeatureWorktreeAsLive() shouldBe true
+                isLive shouldBe true
             }
         }
     }
@@ -76,8 +80,10 @@ class ProcessGitRepositoryLayoutRepositorySpec : BehaviorSpec({
             }
 
         When("its liveness is checked") {
+            val isLive = files.reportsFeatureWorktreeAsLive()
+
             Then("it is live") {
-                files.reportsFeatureWorktreeAsLive() shouldBe true
+                isLive shouldBe true
             }
         }
     }
@@ -86,8 +92,10 @@ class ProcessGitRepositoryLayoutRepositorySpec : BehaviorSpec({
         val files = InMemoryFileRepository(mapOf(".git/worktrees/feature/HEAD" to "ref: refs/heads/feature\n"))
 
         When("its liveness is checked") {
+            val isLive = files.reportsFeatureWorktreeAsLive()
+
             Then("it is not live") {
-                files.reportsFeatureWorktreeAsLive() shouldBe false
+                isLive shouldBe false
             }
         }
     }

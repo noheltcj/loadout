@@ -83,15 +83,6 @@ private fun StringBuilder.appendGeneratedFileStatuses(scenario: E2eScenario) {
     }
 }
 
-fun E2eScenario.givenExistingLoadoutsAlreadyExistBeforeInit() {
-    seedFragment(firstFragmentPath, firstFragmentContent)
-    seedLoadout(
-        name = "existing",
-        description = "Existing loadout",
-        fragments = listOf(firstFragmentPath)
-    )
-}
-
 fun E2eScenario.givenValidLoadout(
     name: String = "alpha",
     description: String = "",
@@ -208,16 +199,11 @@ fun E2eScenario.givenCurrentLoadoutIsSet(
     }
 }
 
-fun E2eScenario.givenCurrentLoadoutFragmentsHaveChangedSinceLastComposition(
-    name: String = "alpha",
+/** Requires [givenCurrentLoadoutIsSet] with [firstFragmentPath] linked to the active loadout. */
+fun E2eScenario.givenCurrentLoadoutFragmentWasChanged(
     updatedContent: String = "## Alpha Fragment\n\nUpdated guidance",
 ) {
-    givenCurrentLoadoutIsSet(name = name)
     seedFragment(firstFragmentPath, updatedContent)
-}
-
-fun E2eScenario.givenCurrentLoadoutIsAlreadySynchronized(name: String = "alpha") {
-    givenCurrentLoadoutIsSet(name = name)
 }
 
 /** Requires [givenCurrentLoadoutIsSet] with [firstFragmentPath] linked to the active loadout. */
@@ -258,8 +244,8 @@ fun E2eScenario.givenLocalStateIsMissing() {
     deleteWorkspaceFile(Constants.LOCAL_LOADOUT_STATE_FILE)
 }
 
-fun E2eScenario.givenConfigPointsAtDeletedLoadout(name: String = "alpha") {
-    givenCurrentLoadoutIsSet(name = name)
+/** Leaves the local state naming the loadout, unlike [givenLoadoutWasRemoved]. */
+fun E2eScenario.givenLoadoutDefinitionWasDeleted(name: String = "alpha") {
     deleteWorkspaceFile("${Constants.LOADOUTS_DIR}/$name.json")
 }
 
@@ -286,24 +272,6 @@ fun E2eScenario.givenInitializedRepositoryHasLinkedFragment() {
     givenRepoInitializedInSharedMode()
     seedFragment(firstFragmentPath, firstFragmentContent)
     givenFragmentWasLinked(firstFragmentPath, loadoutName = "default")
-}
-
-fun E2eScenario.givenRepoInitializedInLocalMode() {
-    val initResult = runCommand("init", "--mode", "local")
-    check(initResult.exitCode == 0) {
-        "Expected setup command 'init local repo' to succeed, but got exit ${initResult.exitCode}:\n${initResult.output}"
-    }
-    check(readLocalLoadoutState().activeLoadoutName == "default") {
-        buildString {
-            append("Expected local init to activate default loadout, but local state was ")
-            append(readWorkspaceFile(Constants.LOCAL_LOADOUT_STATE_FILE))
-            append("\nCommand output:\n")
-            append(initResult.output)
-            append("\nDefault loadout:\n")
-            append(readWorkspaceFile("${Constants.LOADOUTS_DIR}/default.json"))
-            appendGeneratedFileStatuses(this@givenRepoInitializedInLocalMode)
-        }
-    }
 }
 
 fun E2eScenario.givenGitRepositoryExists() {
@@ -484,6 +452,13 @@ fun E2eScenario.givenNoUserConfigDirectoryCanBeDetermined() {
     removeUserConfigDirectoryVariables()
 }
 
+fun E2eScenario.givenLoadoutWasCreated(
+    name: String,
+    vararg options: String,
+) {
+    requireSetupCommand("create", name, *options)
+}
+
 fun E2eScenario.givenLoadoutWasRemoved(name: String) {
     requireSetupCommand("remove", name)
 }
@@ -493,6 +468,13 @@ fun E2eScenario.givenFragmentWasLinked(
     loadoutName: String,
 ) {
     requireSetupCommand("fragment", "link", path, "--to", loadoutName)
+}
+
+fun E2eScenario.givenFragmentWasUnlinked(
+    path: String,
+    loadoutName: String,
+) {
+    requireSetupCommand("fragment", "unlink", path, "--from", loadoutName)
 }
 
 fun E2eScenario.givenLoadoutWasSelected(name: String) {
@@ -509,6 +491,10 @@ fun E2eScenario.givenConflictBlocked(vararg command: String) {
 
 fun E2eScenario.givenCurrentLoadoutWasSynced() {
     requireSetupCommand("sync")
+}
+
+fun E2eScenario.givenCurrentLoadoutWasPrintedToStandardOutput() {
+    requireSetupCommand("sync", "--std-out")
 }
 
 fun E2eScenario.givenSyncCouldNotRemove(path: String) {
